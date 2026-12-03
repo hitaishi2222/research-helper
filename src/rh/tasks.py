@@ -98,6 +98,7 @@ class TaskStore:
         self.file.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
 
     # -- CRUD -----------------------------------------------------------------
+    @paths.serialized
     def add(
         self,
         title: str,
@@ -113,6 +114,7 @@ class TaskStore:
         kind: str = "build",
         timebox: str = "",
         subtasks: list[str] | None = None,
+        side: str = "",
     ) -> dict:
         data = self.load(strict=True)
         task_id = task_id or f"T-{uuid.uuid4().hex[:6]}"
@@ -133,6 +135,7 @@ class TaskStore:
             "risk": risk,
             "kind": kind,
             "timebox": timebox,
+            "side": side,
             "subtasks": [
                 {"id": f"{task_id}.{i+1}", "title": s, "state": "idle"}
                 for i, s in enumerate(subtasks or [])
@@ -170,6 +173,7 @@ class TaskStore:
                 f"{task_id} is a dependency of {', '.join(dependents)} — pass --force"
             )
 
+    @paths.serialized
     def remove(self, task_id: str, *, force: bool = False) -> dict:
         """Drop a task (with its subtasks) or one subtask; ids are never renumbered."""
         data = self.load(strict=True)
@@ -189,6 +193,7 @@ class TaskStore:
                     return {**st, "parent": t["id"], "subtask": True}
         raise KeyError(f"no task {task_id}")
 
+    @paths.serialized
     def reorder(
         self,
         task_id: str,
@@ -221,6 +226,7 @@ class TaskStore:
         self.save(data)
         return moving
 
+    @paths.serialized
     def set_state(self, task_id: str, state: str) -> dict:
         if state not in TASK_STATES:
             raise ValueError(f"state must be one of {TASK_STATES}, got {state!r}")
@@ -238,15 +244,32 @@ class TaskStore:
                     return st
         raise KeyError(f"no task {task_id}")
 
-    def list(self, *, phase: int | None = None, state: str | None = None) -> list[dict]:
+    def list(
+        self,
+        *,
+        phase: int | None = None,
+        state: str | None = None,
+        side: str | None = None,
+        include_sides: bool = False,
+    ) -> list[dict]:
+        """The board. Side-project tasks stay out unless asked for by name.
+
+        A side project must never move the main progress bar, gate or preflight
+        (`side=` selects one; `include_sides=True` is for a full dump).
+        """
         data = self.load()
         out = data["tasks"]
+        if side:
+            out = [t for t in out if str(t.get("side") or "") == side]
+        elif not include_sides:
+            out = [t for t in out if not t.get("side")]
         if phase is not None:
             out = [t for t in out if t["phase"] == phase]
         if state:
             out = [t for t in out if t["state"] == state]
         return out
 
+    @paths.serialized
     def set_phase(self, phase: int) -> None:
         data = self.load(strict=True)
         data["current_phase"] = phase
@@ -255,9 +278,14 @@ class TaskStore:
     def current_phase(self) -> int:
         return int(self.load().get("current_phase", 0))
 
-    def summary(self) -> dict:
+    def summary(self, *, include_sides: bool = False, side: str | None = None) -> dict:
         data = self.load()
-        tasks = data["tasks"]
+        if side:
+            tasks = [t for t in data["tasks"] if str(t.get("side") or "") == side]
+        elif include_sides:
+            tasks = data["tasks"]
+        else:
+            tasks = [t for t in data["tasks"] if not t.get("side")]
         total = len(tasks)
         complete = sum(1 for t in tasks if t["state"] == "complete")
         working = sum(1 for t in tasks if t["state"] == "working")
@@ -288,7 +316,7 @@ PHASE_EXIT = {
     3: "LITERATURE.md (+ OUTPUT_LAYOUT.md when the output is a paper/report), or a user-agreed skip",
     4: "PLAN.md: both planners agreed + the user approved it",
     5: "STATUS.md describes reality (phase, step, blockers, history)",
-    6: "plan steps checked, tests green, results/ reproduces from a clean run",
+    6: "plan steps checked, tests green, results/ reproduces from a clean run and `rh data check` passes (every result links its script and datasheet)",
     7: "zero open blocking questions from Critique",
     8: "every claim has an evidence line and `rh verify --strict` passes, Critique signed off",
     9: "all steps checked, close log written, handoff written, push question answered",

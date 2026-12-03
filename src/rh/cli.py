@@ -14,12 +14,14 @@ Commands:
   rh tasks reorder <id> (--before|--after) <id>   # move a task inside its phase
   rh tasks phase [0-9]    # show the current phase + its exit gate, or set it (gated)
   rh status [--json]
-  rh workflow [--tools|--example] [--png|--svg] [--no-render]
+  rh workflow [--tools] [--png|--svg] [--no-render]
   rh resume / rh -r       # exec the orchestrator (model + thinking from .rh/env.json) here
   rh spawn <role> [prompt] ...   # open another role agent with the env.json command
   rh agent list|info|write|status   # role files (.rh/agents/<role>.md) and running agents
   rh preflight            # reconcile board, STATUS.md and the artifacts (session start)
   rh verify [--strict]    # every claim's evidence line, and its numbers against the cited files
+  rh data add|check|drop|ls   # every result linked to its script and datasheet, hashed
+  rh side add|ls|show|set # side projects tracked beside the main board
   rh info <FILE.md>       # what that artifact is for, who owns it, its sections
   rh skill install [--dest DIR] [--force]
   rh describe   # AI-friendly map: phases, layout, env schema (decisions you must surface)
@@ -50,11 +52,13 @@ from . import agents as agents_mod
 from . import agentstate as agentstate_mod
 from . import artifacts as artifacts_mod
 from . import checklist as checklist_mod
+from . import data as data_mod
 from . import doctor as doctor_mod
 from . import preflight as preflight_mod
 from . import verify as verify_mod
 from . import resume as resume_mod
 from . import search as search_mod
+from . import sides as sides_mod
 from . import spawn as spawn_mod
 from . import tasks as tasks_mod
 
@@ -787,6 +791,19 @@ def cmd_add(args, root: Path):
         store = tasks_mod.TaskStore(root)
         phase = args.phase if args.phase is not None else store.current_phase()
         deps = [d.strip() for d in (args.depends_on or "").split(",") if d.strip()]
+        side = ""
+        if getattr(args, "side", None):
+            found = sides_mod.SideStore(root).find(args.side)
+            if found is None:
+                print(
+                    ui.colorize(
+                        f"✗ no side project {args.side!r} — `rh side add {args.side}` first",
+                        ui.RED,
+                    ),
+                    file=sys.stderr,
+                )
+                return 1
+            side = found["key"]
         try:
             task = store.add(
                 args.heading,
@@ -799,6 +816,7 @@ def cmd_add(args, root: Path):
                 depends_on=deps,
                 kind=args.kind,
                 subtasks=args.subtask,
+                side=side,
             )
         except ValueError as exc:  # duplicate id, bad state
             print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
@@ -808,7 +826,9 @@ def cmd_add(args, root: Path):
             return 0
         print(
             ui.colorize(
-                f"✓ task {task['id']} ({task['state']}, {tasks_mod.phase_name(phase)})",
+                f"✓ task {task['id']} ({task['state']}, {tasks_mod.phase_name(phase)}"
+                + (f", side {side}" if side else "")
+                + ")",
                 ui.GREEN,
             )
         )
@@ -920,7 +940,7 @@ def cmd_task_info(args, root: Path):
         f"  {tasks_mod.phase_name(task['phase'])} · owner {task.get('owner') or '—'} · "
         f"{ui.state_label(task['state'])}"
     )
-    for key in ("deliverable", "verify", "risk", "kind", "timebox"):
+    for key in ("side", "deliverable", "verify", "risk", "kind", "timebox"):
         if task.get(key):
             print(f"  {key.replace('_', ' ')}: {task[key]}")
     if task.get("depends_on"):
@@ -969,6 +989,299 @@ def cmd_task_reorder(args, root: Path):
     return 0
 
 
+@with_root
+def cmd_data(args, root: Path):
+    """`rh data add|check|drop|ls` — every result linked to its script and datasheet."""
+    store = data_mod.DataStore(root)
+    action = (getattr(args, "action", None) or "ls").lower()
+    as_json = getattr(args, "json", False)
+    if store.corrupt:
+        print(
+            ui.colorize(
+                f"⚠ {store.file} is unreadable — the registry shown is empty; "
+                "fix it or restore a copy from .rh/.bak/",
+                ui.YELLOW,
+            ),
+            file=sys.stderr,
+        )
+    if action == "add":
+        result = getattr(args, "result", None)
+        if not result:
+            print(
+                "✗ rh data add needs a result path, e.g. "
+                "rh data add results/S07.csv --script src/s07.py",
+                file=sys.stderr,
+            )
+            return 2
+        if not getattr(args, "script", None):
+            print("✗ rh data add needs --script (the file that produced it)", file=sys.stderr)
+            return 2
+        try:
+            entry = store.add(
+                result,
+                script=args.script,
+                sources=getattr(args, "source", None) or [],
+                note=getattr(args, "note", "") or "",
+                task=getattr(args, "task", "") or "",
+                replaces=getattr(args, "replaces", "") or "",
+                reason=getattr(args, "reason", "") or "",
+            )
+        except ValueError as exc:
+            print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
+            return 1
+        if as_json:
+            ui.json_out(entry)
+            return 0
+        print(
+            ui.colorize(f"✓ registered {entry['result']}", ui.GREEN)
+            + f" · script {entry.get('script')}"
+            + (f" · datasheet {', '.join(entry.get('sources') or [])}" if entry.get("sources") else "")
+        )
+        if getattr(args, "replaces", None):
+            print(
+                ui.colorize(
+                    f"  superseded {args.replaces}: archived to .rh/.bak/ and removed "
+                    "from results/",
+                    ui.DIM,
+                )
+            )
+        return 0
+    if action == "drop":
+        result = getattr(args, "result", None)
+        if not result:
+            print("✗ rh data drop needs a result path", file=sys.stderr)
+            return 2
+        try:
+            entry = store.drop(result, reason=getattr(args, "reason", "") or "")
+        except ValueError as exc:
+            print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
+            return 1
+        if as_json:
+            ui.json_out(entry)
+            return 0
+        print(
+            ui.colorize(f"✓ retired {entry['result']}", ui.GREEN)
+            + f" — archived to {entry['superseded']['archive']}, reason kept in .rh/data.json"
+        )
+        return 0
+    if action == "check":
+        report = store.check()
+        if as_json:
+            ui.json_out(report)
+            return 0 if report["ok"] else 1
+        print(ui.banner("Data provenance"))
+        if not report["entries"] and not report["unregistered"]:
+            print(
+                ui.colorize(
+                    "No results yet — `rh data add <result> --script <file>` when one exists.",
+                    ui.DIM,
+                )
+            )
+            return 0
+        rows = [
+            [
+                e.get("result", ""),
+                e.get("state", "current"),
+                e.get("script", ""),
+                ", ".join(e.get("sources") or []) or "—",
+            ]
+            for e in report["entries"]
+        ]
+        print(ui.table(["result", "state", "script", "datasheet"], rows))
+        for problem in report["problems"]:
+            print(ui.colorize(f"✗ {problem}", ui.RED))
+        for path in report["unregistered"]:
+            print(
+                ui.colorize(
+                    f"✗ {path}: no provenance — `rh data add {path} --script <file>`",
+                    ui.YELLOW,
+                )
+            )
+        print()
+        if report["ok"]:
+            print(ui.colorize("✓ every result links its script and datasheet", ui.GREEN))
+        else:
+            print(
+                ui.colorize(
+                    f"✗ {len(report['problems'])} broken link(s), "
+                    f"{len(report['unregistered'])} unregistered result(s)",
+                    ui.RED,
+                )
+            )
+        return 0 if report["ok"] else 1
+    if action != "ls":
+        print(
+            ui.colorize("✗ rh data {add|check|drop|ls} — pick one", ui.RED),
+            file=sys.stderr,
+        )
+        return 2
+    entries = store.load()["entries"]
+    if as_json:
+        ui.json_out(entries)
+        return 0
+    print(ui.banner("Data"))
+    if not entries:
+        print(
+            ui.colorize(
+                "Nothing registered — `rh data add <result> --script <file> "
+                "[--from <datasheet>]`.",
+                ui.DIM,
+            )
+        )
+        return 0
+    rows = [
+        [
+            e.get("result", ""),
+            e.get("state", "current"),
+            e.get("script", ""),
+            ", ".join(e.get("sources") or []) or "—",
+            (e.get("note") or (e.get("superseded") or {}).get("reason") or "")[:40],
+        ]
+        for e in entries
+    ]
+    print(ui.table(["result", "state", "script", "datasheet", "note"], rows))
+    return 0
+
+
+@with_root
+def cmd_side(args, root: Path):
+    """`rh side add|ls|show|set` — side projects tracked outside the main board."""
+    store = sides_mod.SideStore(root)
+    board = tasks_mod.TaskStore(root)
+    action = (getattr(args, "action", None) or "ls").lower()
+    as_json = getattr(args, "json", False)
+    if store.corrupt:
+        print(
+            ui.colorize(
+                f"⚠ {store.file} is unreadable — the side list shown is empty; "
+                "fix it or restore a copy from .rh/.bak/",
+                ui.YELLOW,
+            ),
+            file=sys.stderr,
+        )
+
+    def progress(key: str) -> dict:
+        items = board.list(side=key)
+        return {
+            "total": len(items),
+            "complete": sum(1 for t in items if t["state"] == "complete"),
+            "working": sum(1 for t in items if t["state"] == "working"),
+        }
+
+    def emit(side: dict) -> None:
+        p = progress(side["key"])
+        if as_json:
+            ui.json_out({**side, "tasks": p})
+            return
+        print(
+            ui.colorize(side["key"], ui.BOLD)
+            + f"  {side['state']} · {p['complete']}/{p['total']} tasks"
+            + (f" · {p['working']} working" if p["working"] else "")
+        )
+        if side.get("purpose"):
+            print(f"  {side['purpose']}")
+        if side.get("note"):
+            print(ui.colorize(f"  {side['note']}", ui.DIM))
+
+    if action == "add":
+        name = getattr(args, "name", None)
+        if not name:
+            print('✗ rh side add needs a name, e.g. rh side add "conference slides"', file=sys.stderr)
+            return 2
+        try:
+            side = store.add(
+                name,
+                purpose=getattr(args, "purpose", "") or "",
+                note=getattr(args, "note", "") or "",
+            )
+        except ValueError as exc:
+            print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
+            return 1
+        emit(side)
+        return 0
+    if action == "set":
+        name, value = getattr(args, "name", None), getattr(args, "value", None)
+        if not name or not value:
+            print(
+                "✗ rh side set <name> " + "|".join(sides_mod.SIDE_STATES),
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            side = store.set_state(name, value)
+        except (KeyError, ValueError) as exc:
+            print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
+            return 1
+        emit(side)
+        return 0
+    if action == "show":
+        name = getattr(args, "name", None)
+        if not name:
+            print("✗ rh side show <name>", file=sys.stderr)
+            return 2
+        side = store.find(name)
+        if side is None:
+            print(ui.colorize(f"✗ no side project {name!r} — `rh side`", ui.RED), file=sys.stderr)
+            return 1
+        if as_json:
+            ui.json_out({**side, "tasks": board.list(side=side["key"])})
+            return 0
+        emit(side)
+        items = board.list(side=side["key"])
+        if not items:
+            print(ui.colorize("  no tasks yet — `rh add task \"...\" --side " + side["key"] + "`", ui.DIM))
+            return 0
+        print()
+        rows = []
+        for t in items:
+            rows.append([t["id"], ui.state_label(t["state"]), (t["title"] or "")[:48]])
+            for st in t.get("subtasks") or []:
+                rows.append(
+                    [f"  ↳ {st['id']}", ui.state_label(st["state"]), ui.colorize(f"  {st['title']}"[:50], ui.DIM)]
+                )
+        print(ui.table(["id", "state", "title"], rows))
+        return 0
+    if action != "ls":
+        print(ui.colorize("✗ rh side {add|ls|show|set} — pick one", ui.RED), file=sys.stderr)
+        return 2
+    sides = store.list()
+    if as_json:
+        ui.json_out([{**s, "tasks": progress(s["key"])} for s in sides])
+        return 0
+    print(ui.banner("Side projects", "tracked beside the main board — they never move its progress"))
+    if not sides:
+        print(
+            ui.colorize(
+                'None yet — `rh side add "conference slides" --purpose "10 min talk"`, '
+                "then `rh add task \"...\" --side conference-slides`.",
+                ui.DIM,
+            )
+        )
+        return 0
+    rows = []
+    for s in sides:
+        p = progress(s["key"])
+        if s["state"] == "active" and p["total"] == 0:
+            flag = "no tasks yet"
+        elif s["state"] in ("done", "dropped") and p["working"]:
+            flag = "⚠ open tasks"
+        elif s["state"] == "paused" and p["working"]:
+            flag = "⚠ working"
+        else:
+            flag = ""
+        rows.append(
+            [
+                s["key"],
+                s["state"],
+                f"{p['complete']}/{p['total']}",
+                (s.get("purpose") or "")[:40],
+                flag,
+            ]
+        )
+    print(ui.table(["side", "state", "tasks", "purpose", "flag"], rows))
+    return 0
+
+
 def group_tasks(tasks):
     """openspec-style grouping: Draft (no tasks) / Active / Complete."""
     draft = [
@@ -999,13 +1312,14 @@ def cmd_tasks(args, root: Path):
     store = tasks_mod.TaskStore(root)
     env = config.load_env(root)
     current = store.current_phase()
-    summary = store.summary()
+    side = getattr(args, "side", None) or None
+    summary = store.summary(side=side) if side else store.summary()
     _warn_corrupt(store)
     # Cancelled work is decided, not pending: it stays out of the board unless
     # asked for, so the table only ever shows work that is still in play.
     shown_state = "cancelled" if getattr(args, "cancelled", False) else args.state
-    tasks = store.list(phase=args.phase, state=shown_state)
-    if not getattr(args, "cancelled", False):
+    tasks = store.list(phase=args.phase, state=shown_state, side=side)
+    if shown_state != "cancelled":
         tasks = [t for t in tasks if t["state"] != "cancelled"]
     groups = group_tasks(tasks)
     # phase gate (SKILL.md §3): warnings when the pipeline is skipped
@@ -1020,7 +1334,7 @@ def cmd_tasks(args, root: Path):
             }
         )
         return 0
-    print(ui.banner("Tasks"))
+    print(ui.banner("Tasks" + (f" — side: {side}" if side else "")))
     print(ui.phase_rail(current, done=gate["done"]))
     print()
     # one bar for the board — subtask counts show inline on each task row
@@ -1055,23 +1369,42 @@ def cmd_tasks(args, root: Path):
                     ui.DIM,
                 )
             )
-        elif not summary["cancelled"]:
+        elif summary["cancelled"]:
+            pass
+        elif side:
+            print(
+                ui.colorize(
+                    f'No tasks in {side} — `rh add task "..." --side {side}`.', ui.DIM
+                )
+            )
+        else:
             print(
                 ui.colorize(
                     'No tasks yet — `rh add task "..."` (repeatable `--subtask`).', ui.DIM
                 )
             )
         return 0
-    # one flat table — the state column replaces the old Draft/Active/Complete lanes
-    rows = [
-        [
-            t["id"],
-            ui.state_label(t["state"]),
-            tasks_mod.phase_name(t["phase"]),
-            (t["title"] or "")[:42],
-        ]
-        for t in tasks
-    ]
+    # one table — the state column replaces the old Draft/Active/Complete lanes,
+    # and a task's subtasks sit indented directly under it
+    rows = []
+    for t in tasks:
+        rows.append(
+            [
+                t["id"],
+                ui.state_label(t["state"]),
+                tasks_mod.phase_name(t["phase"]),
+                (t["title"] or "")[:42],
+            ]
+        )
+        for st in t.get("subtasks") or []:
+            rows.append(
+                [
+                    f"  ↳ {st['id']}",
+                    ui.state_label(st["state"]),
+                    "",
+                    ui.colorize(f"  {st['title']}"[:44], ui.DIM),
+                ]
+            )
     print(ui.table(["id", "state", "phase", "title"], rows))
     if summary["cancelled"] and not getattr(args, "cancelled", False):
         print()
@@ -1081,7 +1414,38 @@ def cmd_tasks(args, root: Path):
                 ui.DIM,
             )
         )
+    if not side:
+        all_tasks = store.list(include_sides=True)
+        side_tasks = [t for t in all_tasks if t.get("side")]
+        if side_tasks:
+            names = sorted({str(t.get("side")) for t in side_tasks})
+            print()
+            print(
+                ui.colorize(
+                    f"{len(side_tasks)} side-project task(s) ({', '.join(names)}) — "
+                    "`rh side`, or `rh tasks --side <name>`",
+                    ui.DIM,
+                )
+            )
     return 0
+
+
+def _side_progress(store: tasks_mod.TaskStore) -> list[dict]:
+    """Side projects with their own task counts — never part of the main summary."""
+    rows = []
+    for side in sides_mod.SideStore(store.root).list():
+        items = store.list(side=side["key"])
+        rows.append(
+            {
+                **side,
+                "tasks": {
+                    "total": len(items),
+                    "complete": sum(1 for t in items if t["state"] == "complete"),
+                    "working": sum(1 for t in items if t["state"] == "working"),
+                },
+            }
+        )
+    return rows
 
 
 @with_root
@@ -1100,6 +1464,7 @@ def cmd_status(args, root: Path):
                 "phase_name": tasks_mod.phase_name(summary["current_phase"]),
                 "summary": summary,
                 "gate": gate,
+                "sides": _side_progress(store),
                 "initialized": (root / ".rh").exists(),
             }
         )
@@ -1127,6 +1492,18 @@ def cmd_status(args, root: Path):
         f"{summary['working']} working · {summary['idle']} idle"
         + (f" · {summary['cancelled']} cancelled" if summary["cancelled"] else "")
     )
+    sides = _side_progress(store)
+    if sides:
+        print(
+            ui.colorize(
+                "side projects: "
+                + " · ".join(
+                    f"{s['key']} {s['tasks']['complete']}/{s['tasks']['total']} {s['state']}"
+                    for s in sides
+                ),
+                ui.DIM,
+            )
+        )
     print()
     # per-phase progress only — the task/subtask detail lives in `rh tasks`
     by_phase: dict[int, list[dict]] = {}
@@ -1172,11 +1549,10 @@ def cmd_status(args, root: Path):
 def cmd_workflow(args, root: Path):
     """View the PROJECT's workflow diagram — agent-authored, CLI-rendered.
 
-    The Orchestrator/Researcher authors .rh/workflow.mmd (the PLAN step DAG,
-    adapted to the renderers available: `rh workflow --tools` lists them).
-    rh only ever *displays* it: ASCII in the terminal when the file exists,
-    nothing invented when it doesn't. `--example` prints a starter the agent
-    can save; `--phases` uses the constant SKILL.md pipeline as the starter.
+    The Orchestrator, Researcher or Graphiker authors .rh/workflow.mmd (the PLAN
+    step DAG, adapted to the renderers available: `rh workflow --tools` lists
+    them). rh only ever *displays* it: ASCII in the terminal when the file
+    exists, nothing invented when it doesn't.
     """
     store = tasks_mod.TaskStore(root)
     current = store.current_phase()
@@ -1192,14 +1568,6 @@ def cmd_workflow(args, root: Path):
                     "diagram_tools": workflow.diagram_tools(),
                 }
             )
-            return 0
-        if getattr(args, "example", False):
-            src = (
-                workflow.mermaid_for_phase(current, done=gate["done"])
-                if args.phases
-                else workflow.mermaid_for_tasks(store.list())
-            )
-            ui.json_out({"example": src})
             return 0
         if not src_file.exists():
             ui.json_out(
@@ -1260,13 +1628,6 @@ def cmd_workflow(args, root: Path):
             )
         print(ui.table(["renderer", "state", "how"], rows))
         return 0
-    if getattr(args, "example", False):
-        if args.phases:
-            print(workflow.mermaid_for_phase(current, done=gate["done"]))
-        else:
-            print(workflow.mermaid_for_tasks(store.list()))
-        return 0
-
     print(ui.banner("Workflow"))
     print(ui.colorize("Phase pipeline (SKILL.md §3, constant):", ui.DIM))
     print(ui.phase_rail(current, done=gate["done"]))
@@ -1369,6 +1730,8 @@ def cmd_phase_set(args, root: Path):
             else ui.colorize("unmet", ui.YELLOW)
         )
         print(f"  exit gate ({status}): {exit_gate(current)}")
+        for warning in config.data_warnings(root):
+            print(ui.colorize(f"  ⚠ {warning}", ui.YELLOW))
         for warning in config.input_warnings(root):
             print(ui.colorize(f"  ⚠ {warning}", ui.YELLOW))
         if args.phase is None:
@@ -1457,10 +1820,12 @@ def cmd_describe(args, root: Path):
             ".rh/CHECKLIST.md": "generated orchestrator to-do list (written by rh init)",
             ".rh/logs/": "SKILL.md §7 event logs",
             ".rh/notes/": "rh add note files (heading-structured)",
-            ".rh/tasks.json": "machine-readable board (idle|working|complete)",
+            ".rh/tasks.json": "machine-readable board (idle|working|complete; side tasks carry `side`)",
+            ".rh/data.json": "result → script + datasheet(s), hashes of all three (`rh data check`)",
+            ".rh/sides.json": "side projects tracked beside the main board (`rh side`)",
             ".rh/workflow.mmd": "agent-authored workflow diagram (rh workflow displays it)",
             "src/": "implementation",
-            "results/": "produced numbers + generating script",
+            "results/": "produced numbers + generating script, registered with `rh data add`",
             "papers/": "downloaded PDFs — keep them, never deleted by rh",
             "PLAN.md": "approved steps (§4 template)",
             "STATUS.md": "state (§5) — artifacts outrank it (rule 9); `rh preflight` names the liar",
@@ -2466,6 +2831,9 @@ def cmd_info(args, root: Path):
         return 1
     spec = artifacts_mod.ARTIFACTS[key]
     path = paths.artifact_path(root, key)
+    if key == "MANUSCRIPT.md":
+        # the contract is shared; the configured format names the actual source
+        path, _fmt = verify_mod.candidate(root)
     exists = path.exists()
     if getattr(args, "json", False):
         ui.json_out({"file": key, "path": str(path), "exists": exists, **spec})
@@ -2673,6 +3041,9 @@ def add(
     depends_on: Annotated[str, typer.Option("--depends-on")] = "",
     kind: Annotated[str, typer.Option("--kind")] = "build",
     subtask: Annotated[list[str] | None, typer.Option("--subtask")] = None,
+    side: Annotated[
+        str | None, typer.Option("--side", help="track this task under a side project")
+    ] = None,
     root: RootOpt = None,
     as_json: JsonOpt = False,
 ):
@@ -2687,6 +3058,7 @@ def add(
                 role=role, title=title, id=task_id, phase=phase, owner=owner,
                 state=state, deliverable=deliverable, verify=verify,
                 depends_on=depends_on, kind=kind, subtask=subtask or [],
+                side=side,
             )
         )
     )
@@ -2720,6 +3092,9 @@ def tasks_board(
     cancelled: Annotated[
         bool, typer.Option("-c", "--cancelled", help="show cancelled tasks only")
     ] = False,
+    side: Annotated[
+        str | None, typer.Option("--side", help="show one side project's tasks")
+    ] = None,
     root: RootOpt = None,
     as_json: JsonOpt = False,
 ):
@@ -2731,7 +3106,10 @@ def tasks_board(
         return
     raise typer.Exit(
         cmd_tasks(
-            _ns(ctx, root, as_json, phase=phase, state=state, cancelled=cancelled)
+            _ns(
+                ctx, root, as_json,
+                phase=phase, state=state, cancelled=cancelled, side=side,
+            )
         )
     )
 
@@ -2823,8 +3201,6 @@ def status(ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = False):
 @app.command("workflow", help="display the agent-authored .rh/workflow.mmd (ascii in-terminal)")
 def workflow_cmd(
     ctx: typer.Context,
-    example: Annotated[bool, typer.Option("--example")] = False,
-    phases: Annotated[bool, typer.Option("--phases")] = False,
     tools: Annotated[bool, typer.Option("--tools")] = False,
     png: Annotated[bool, typer.Option("--png")] = False,
     svg: Annotated[bool, typer.Option("--svg")] = False,
@@ -2836,8 +3212,7 @@ def workflow_cmd(
         cmd_workflow(
             _ns(
                 ctx, root, as_json,
-                example=example, phases=phases, tools=tools,
-                png=png, svg=svg, no_render=no_render,
+                tools=tools, png=png, svg=svg, no_render=no_render,
             )
         )
     )
@@ -3046,6 +3421,67 @@ def verify(
     raise typer.Exit(cmd_verify(_ns(ctx, root, as_json, strict=strict)))
 
 
+@app.command("data", help="every result's provenance: rh data add|check|drop|ls")
+def data(
+    ctx: typer.Context,
+    action: Annotated[str, typer.Argument(help="add|check|drop|ls")] = "ls",
+    result: Annotated[str | None, typer.Argument(help="the result file, e.g. results/S07.csv")] = None,
+    script: Annotated[str | None, typer.Option("--script", help="the script that produced it")] = None,
+    source: Annotated[
+        list[str] | None,
+        typer.Option("--from", help="datasheet it read (csv/json); repeatable"),
+    ] = None,
+    note: Annotated[str, typer.Option("--note")] = "",
+    task: Annotated[str, typer.Option("--task", help="board task id this result serves")] = "",
+    replaces: Annotated[
+        str | None,
+        typer.Option(
+            "--replaces",
+            help="older run this one replaces (archived + superseded with --reason)",
+        ),
+    ] = None,
+    reason: Annotated[
+        str, typer.Option("--reason", help="why the replaced run is superseded")
+    ] = "",
+    root: RootOpt = None,
+    as_json: JsonOpt = False,
+):
+    _pick(action, ("add", "check", "drop", "ls"), "action")
+    raise typer.Exit(
+        cmd_data(
+            _ns(
+                ctx, root, as_json,
+                action=action, result=result, script=script, source=source or [],
+                note=note, task=task, replaces=replaces or "", reason=reason,
+            )
+        )
+    )
+
+
+@app.command("side", help="side projects: rh side add|ls|show|set")
+def side(
+    ctx: typer.Context,
+    action: Annotated[str, typer.Argument(help="add|ls|show|set")] = "ls",
+    name: Annotated[str | None, typer.Argument(help="the side project")] = None,
+    value: Annotated[str | None, typer.Argument(help="active|paused|done|dropped (for `set`)")] = None,
+    purpose: Annotated[str, typer.Option("--purpose")] = "",
+    note: Annotated[str, typer.Option("--note")] = "",
+    root: RootOpt = None,
+    as_json: JsonOpt = False,
+):
+    _pick(action, ("add", "ls", "show", "set"), "action")
+    if action == "set" and value is not None:
+        _pick(value, tuple(sides_mod.SIDE_STATES), "state")
+    raise typer.Exit(
+        cmd_side(
+            _ns(
+                ctx, root, as_json,
+                action=action, name=name, value=value, purpose=purpose, note=note,
+            )
+        )
+    )
+
+
 @app.command("info", help="describe an artifact: what it is for, owner, sections, template")
 def info(
     ctx: typer.Context,
@@ -3096,6 +3532,8 @@ KNOWN_CMDS = {
     "handoff",
     "preflight",
     "verify",
+    "data",
+    "side",
 }
 
 # Short aliases, expanded only when no explicit subcommand is named.

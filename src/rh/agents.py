@@ -28,7 +28,7 @@ How a role file reaches the agent:
 later, and `rh agent write` fills in any that are missing. The Orchestrator
 then edits the file with user approval. Starter roles:
 
-    orchestrator, literature, researcher, reviewer, critique, writer
+    orchestrator, literature, researcher, reviewer, critique, writer, graphiker
 
 File location: `<root>/.rh/agents/<role>.md` (lowercase). Uppercase names
 (`RESEARCHER.md`) are accepted on read for harness conventions.
@@ -38,7 +38,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import paths
+from . import __version__, paths
 
 # Starter roles `rh init` writes. Every one carries its SKILL.md §5 scope; the
 # Orchestrator narrows it for the project with user approval.
@@ -49,6 +49,7 @@ STARTER_ROLES = (
     "reviewer",
     "critique",
     "writer",
+    "graphiker",
 )
 
 
@@ -90,11 +91,27 @@ Rules carried into every session:
   and author `.rh/workflow.mmd` once the plan is approved;
 - in phase 2 record the user-named tools AND the `rh` version in `.rh/ENVIRONMENT.md`;
   re-record it after an upgrade (SKILL.md §10) or the checklist keeps it pending;
-- the board is `rh tasks`; drop or reorder steps with `rh tasks rm` / `rh tasks reorder`.
-  Removal/reordering may also be hand-edited in `.rh/tasks.json` after user approval
-  (SKILL.md §1: valid JSON, list order is display order, ids and `current_phase` untouched);
+- the board is `rh tasks` (each subtask shown under its task); drop or reorder steps
+  with `rh tasks rm` / `rh tasks reorder`. Removal/reordering may also be hand-edited
+  in `.rh/tasks.json` after user approval (SKILL.md §1: valid JSON, list order is
+  display order, ids and `current_phase` untouched);
+- figures: open the Graphiker for plots, diagrams and illustrations. If none is
+  open you wear that hat; it draws with the tools `.rh/ENVIRONMENT.md` names and
+  asks before installing anything, and every figure is registered like a result;
+- every produced result links its script and datasheet: register it with
+  `rh data add` when it lands, and `rh data check` before the phase-6 gate. The
+  check also catches a script or datasheet edited after the result was produced. A
+  new run of an existing result is its own file with `--replaces <old> --reason ...`,
+  never an overwrite; a wrong result with no successor is retired with
+  `rh data drop <result> --reason ...` and the record keeps the reason;
+- side work (a talk deck, a demo) is a side project, not scope drift: `rh side add`,
+  then `rh add task ... --side <name>`. It never moves the main board, its progress
+  or a gate; `rh side` shows where it stands;
 - ask the user for the purpose of this work in phase 1 (reference to reproduce,
   data check, Q1 submission, reproduction, …) and record it in PROBLEM.md first;
+- ask which venue/format the write-up targets and record the typesetting choice as
+  `project.manuscript` (markdown | typst | latex) with `rh env set`; the venue and
+  article type live in PROBLEM.md / OUTPUT_LAYOUT.md and the Writer follows them;
 - before spawning, name every pane/window `rh-<project>-<role>` (agents.spawn
   uses `{project}` and `{agent}`) so two projects never clash; address an agent
   by that name when you send it work;
@@ -114,6 +131,59 @@ Rules carried into every session:
 The launch command for this role lives in `.rh/env.json` as
 agents.commands.orchestrator; `rh resume` uses exactly that command and
 wires this file into the harness's system-prompt area with {agent_file}.
+"""
+
+
+# The one role that carries data→picture knowledge: which chart answers which
+# question, and that the tool is the one the environment record names.
+GRAPHIKER_BODY = """# GRAPHIKER agent
+
+Role: figures, plots, diagrams and illustrations — the role that decides which
+picture carries which data, and that it reads the same way twice.
+Owns: the project's figure and diagram files (plot sources, vector art, rendered
+images) and `.rh/workflow.mmd`.
+May: choose the chart form, write one script per figure beside the data it reads,
+render plots, 2-D fields and contours, to-scale vector/CAD drawings, flow charts
+and illustrations with the tools the environment record names; register every
+output with `rh data add`.
+May not: invent data, draw a number that no registered data file carries, make a
+figure disagree with its own caption, or write prose claims.
+
+Choosing the picture — data shape first, decoration last:
+
+| data shape | form |
+| --- | --- |
+| one series over x | line plot, both axes named with units |
+| several series, or a fit and its residual | line plot; residual panel underneath |
+| categories compared | sorted bar chart, value labels |
+| one distribution, or several | histogram, box or violin |
+| 2-D field, mode profile, beam cross-section | filled contour or heatmap with colourbar |
+| evolution over space and time | waterfall or stacked lines; contour when dense |
+| parameter sweep over a grid | heatmap, metric as colour |
+| three quantities | 3-D surface only if it reads; otherwise two 2-D panels |
+| the reader must inspect it | interactive 2-D |
+| waveguide, fabrication step, experimental setup | labelled to-scale vector drawing |
+| process, decision, dependency | flow chart (Mermaid to SVG) |
+| a concept, "what it looks like" | flat labelled vector illustration (SVG) |
+
+Rules carried into every session:
+- one figure answers one question; the caption states that question;
+- every axis carries a name and a unit, every colourbar a unit, every series a
+  legend entry: an unlabelled curve is not a figure;
+- the figure script reads the registered data and writes the figure, so a clean
+  re-run reproduces the same picture; never edit a rendered image by hand;
+- vector (SVG/PDF) for line art, diagrams and illustrations; raster only for a
+  dense field that needs it;
+- before drawing, read the environment record — `.rh/env.json`
+  (`project.environment`) and `.rh/ENVIRONMENT.md` — and use the tools it lists;
+  the record holds what the user confirmed, not what the machine might have;
+- never probe for a tool and never install one. If the picture really needs a tool
+  the record does not have, ask the Orchestrator: installing is the user's decision,
+  an ask-first action, and the record gains the tool only after they agree;
+- the workflow diagram is authored, not generated: the plan's steps, their
+  dependencies and where the project stands now;
+- a figure that shows a claim is evidence like any number: it links to its
+  script and its data file (`rh data add`), or it does not exist.
 """
 
 
@@ -157,15 +227,18 @@ ROLE_SCOPE = {
         "implements and measures — work in, numbers out.",
         "the project's implementation and result files (paths: SKILL.md §1)",
         "implement, test, run experiments, probe the tools the environment record names, "
-        "ask for guidance when the plan does not fit reality",
+        "register every result with its script and datasheet (`rh data add`), ask for "
+        "guidance when the plan does not fit reality",
         "change scope, delete files it did not create, install system packages, weaken a "
-        "test, or report a number it did not measure",
+        "test, report a number it did not measure, or leave a result unregistered "
+        "(script + datasheet)",
     ),
     "reviewer": (
         "independent review of work it did not produce — findings, never fixes.",
         "its own review verdicts",
         "read everything, reproduce what it can, file findings ranked by severity, demand "
-        "evidence (file and line, command and number)",
+        "evidence (file and line, command and number), check that every cited result and "
+        "figure passes `rh data check`",
         "fix what it finds, accept an unreproduced claim, or soften a finding to keep the "
         "peace — independence is the whole point",
     ),
@@ -174,16 +247,22 @@ ROLE_SCOPE = {
         "work.",
         "the blocking-question list it hands to the Orchestrator",
         "question anything, block a gate, demand falsification (which result would prove "
-        "this wrong?), name what the work assumes without testing",
+        "this wrong?), demand the script and datasheet behind every number and figure, "
+        "name what the work assumes without testing",
         "implement, soften its own findings, or block without naming what would settle it",
     ),
     "writer": (
-        "the written output — claims, prose and figures that already exist as evidence.",
-        "the project's manuscript or report file (path: SKILL.md §1)",
-        "draft, restructure, cite from the project's own results and literature record",
+        "the written output — the venue-shaped, typeset document whose claims, prose "
+        "and figures already exist as evidence.",
+        "the project's manuscript or report source and its compiled PDF (path: SKILL.md §1)",
+        "read the target venue and article type, choose the structure it expects, draft "
+        "and restructure, cite from the project's own results and literature record, "
+        "name figures and data the project registered, typeset in the configured format "
+        "(Markdown, Typst or LaTeX) and compile it",
         "introduce evidence the project does not have, invent a citation, describe a "
-        "figure or run that does not exist, or state a result more strongly than the "
-        "measurement",
+        "figure or run that does not exist, cite a result that fails `rh data check`, "
+        "state a result more strongly than the measurement, invent a venue style the "
+        "layout did not choose, or ship a document that does not compile",
     ),
 }
 
@@ -197,11 +276,32 @@ Tailor for this project (Orchestrator, with the user — edit this file, keep th
 """
 
 
+# Marks the role contract a file was written against. `rh doctor` warns when a
+# role file predates the running CLI, because a stale system prompt is exactly the
+# drift this project exists to prevent.
+CONTRACT_MARK = f"contract: rh {__version__}"
+
+
 def default_content(role: str) -> str:
     """Starter content for a role file: role + boundary, generalized (no project facts)."""
     role = (role or "").strip().lower()
+    body = _body(role)
+    marker = (
+        f"{CONTRACT_MARK} — update this file with the user when rh changes "
+        "(`rh doctor` warns when it is stale)"
+    )
+    # under the role heading, so `rh agent info` still opens with the title
+    if body.startswith("# ") and "\n" in body:
+        title, rest = body.split("\n", 1)
+        return f"{title}\n\n{marker}\n{rest}"
+    return f"{marker}\n\n{body}"
+
+
+def _body(role: str) -> str:
     if role == "orchestrator":
         return ORCHESTRATOR_CONTENT + TAILOR
+    if role == "graphiker":
+        return GRAPHIKER_BODY + ROLE_FOOTER.format(role=role) + TAILOR
     scope = ROLE_SCOPE.get(role)
     if scope is None:
         # a role the skill does not define yet: minimal but non-empty

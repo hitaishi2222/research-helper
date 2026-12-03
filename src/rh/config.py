@@ -29,6 +29,7 @@ DEFAULT_ENV: dict = {
             "reviewer": {},
             "critique": {},
             "writer": {},
+            "graphiker": {},
         },
         # How an agent CLI is started — written by the user/Orchestrator in env.json.
         # `rh` never hardcodes a flag: it only substitutes placeholders.
@@ -40,6 +41,7 @@ DEFAULT_ENV: dict = {
             "reviewer": "",
             "critique": "",
             "writer": "",
+            "graphiker": "",
         },
         "spawn": "",  # how `rh spawn` opens a parallel agent, e.g. tmux new-window … {command}
         "shell": "",  # user's shell for `rh spawn terminal` (blank = $SHELL, else sh)
@@ -56,6 +58,8 @@ DEFAULT_ENV: dict = {
     "project": {
         "name": "",
         "git": False,
+        # how the manuscript/report is authored and typeset: markdown | typst | latex
+        "manuscript": "markdown",
         # the software this project actually runs: [{name, version, note}]
         "environment": [],
     },
@@ -69,6 +73,7 @@ INPUT_STATES = ("confirmed", "assumed")
 ASSUMED_RULE = 16
 AGENT_SPLITS = ("vertical", "horizontal", "window")
 PAYWALL_POLICIES = ("ask_user", "skip")
+MANUSCRIPT_FORMATS = ("markdown", "typst", "latex")
 
 # dotted key -> (type, choices, help) — drives `rh env set` and docs
 ENV_SCHEMA: list[tuple[str, str, tuple, str]] = [
@@ -158,6 +163,12 @@ ENV_SCHEMA: list[tuple[str, str, tuple, str]] = [
         "provider+model(+thinking) for the Writer role",
     ),
     (
+        "agents.roles.graphiker",
+        "dict",
+        (),
+        "provider+model(+thinking) for the Graphiker role (figures, plots, diagrams)",
+    ),
+    (
         "agents.planners.models",
         "list",
         ("none",),
@@ -181,6 +192,13 @@ ENV_SCHEMA: list[tuple[str, str, tuple, str]] = [
         "int",
         (0, 1, 2, 3, 5),
         "0 = cap at 3 rounds, then escalate",
+    ),
+    (
+        "project.manuscript",
+        "str",
+        MANUSCRIPT_FORMATS,
+        "how the write-up is typeset: markdown (MANUSCRIPT.md), typst (MANUSCRIPT.typ) "
+        "or latex (MANUSCRIPT.tex); the Writer follows the venue's structure either way",
     ),
     (
         "project.environment",
@@ -476,6 +494,11 @@ def validate(env: dict) -> list[str]:
                     f"project.inputs[{i}] ({item['name']}) is confirmed without who/when — "
                     "name who confirmed it and when, or record it as assumed"
                 )
+    manuscript = str(env.get("project", {}).get("manuscript") or "markdown").strip().lower()
+    if manuscript not in MANUSCRIPT_FORMATS:
+        problems.append(
+            f"project.manuscript must be one of {MANUSCRIPT_FORMATS}, got {manuscript!r}"
+        )
     name = env.get("project", {}).get("name", "")
     if name is not None and not isinstance(name, str):
         problems.append(f"project.name must be a string, got {name!r}")
@@ -787,6 +810,32 @@ def input_warnings(root: Path, env: dict | None = None) -> list[str]:
     ]
 
 
+DATA_RULE = 7
+
+
+def data_warnings(root: Path) -> list[str]:
+    """Provenance problems from `rh data check`, as gate warnings (capped).
+
+    A result nobody registered, or one whose script/datasheet changed after it
+    was produced, is a rule-7 defect — the phase-6 gate text says so, so the gate
+    has to say it too.
+    """
+    from . import data as data_mod
+
+    report = data_mod.DataStore(root).check()
+    problems = list(report["problems"])
+    problems += [
+        f"{path}: no provenance — `rh data add {path} --script <file>`"
+        for path in report["unregistered"]
+    ]
+    if not problems:
+        return []
+    shown = problems[:5]
+    if len(problems) > len(shown):
+        shown.append(f"... and {len(problems) - len(shown)} more — `rh data check`")
+    return [f"data provenance (rule {DATA_RULE}): {p}" for p in shown]
+
+
 def phase_gate(root: Path, env: dict | None = None) -> dict:
     """Hard-gate check per SKILL.md §3 — warns when the pipeline was skipped.
 
@@ -845,7 +894,9 @@ def phase_gate(root: Path, env: dict | None = None) -> dict:
         problems.append("phase 5 STATE artifact missing: STATUS.md")
     for i in range(6, 10):
         done[i] = current > i
-    # assumed inputs are advisory, never a gate: every project starts with them
+    # data provenance and assumed inputs are advisory warnings, never a phase jump:
+    # every project starts with results it has not registered yet
+    problems.extend(data_warnings(root))
     problems.extend(input_warnings(root, env))
     # later phases may mark earlier ones done only via artifacts (already handled)
     return {"phase": current, "ok": not problems, "problems": problems, "done": done}

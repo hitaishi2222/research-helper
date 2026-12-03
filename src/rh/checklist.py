@@ -18,6 +18,7 @@ from pathlib import Path
 from . import __version__
 from . import agents as agents_mod
 from . import config, paths, statusmd
+from . import data as data_mod
 from .tasks import TaskStore, phase_exit, phase_name
 
 # Roles that get their own agent, per agents.count (SKILL.md §5).
@@ -235,6 +236,27 @@ def _setup_items(root: Path, env: dict, current: int) -> list[dict]:
         "status": wf_status,
         "ref": "§10.1",
         "detail": wf_detail,
+    })
+
+    # 8. data provenance — every result links its script and datasheet
+    report = data_mod.DataStore(root).check()
+    has_results = bool(report["entries"] or report["unregistered"])
+    if not report["ok"]:
+        dp_status = "pending"
+        dp_detail = "; ".join(
+            [*report["problems"], *(f"{u}: unregistered" for u in report["unregistered"])]
+        )
+    elif has_results:
+        dp_status, dp_detail = "ok", ""
+    else:
+        dp_status = "later"
+        dp_detail = "register each result when it exists (`rh data add <result> --script <file>`)"
+    items.append({
+        "id": "setup-data",
+        "label": "Every result links its producing script and datasheet (`rh data check`)",
+        "status": dp_status,
+        "ref": "§3 phase 6 §0.7",
+        "detail": dp_detail,
     })
     return items
 

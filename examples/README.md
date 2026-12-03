@@ -7,31 +7,27 @@ halves of delegation:
    (`agents.commands.<role>`, `agents.spawn`), written by the user or the
    Orchestrator. `rh` never hardcodes a flag: it substitutes placeholders into
    whatever you wrote there.
-2. **The prompt** — what that agent is being asked to do. `rh spawn` builds the
-   role contract (owns / may / may-not / its board tasks / its artifacts) and
-   appends your instructions.
+2. **The instruction** — the short line you give `rh spawn`. It writes the brief
+   (role file, session facts, board tasks, your line); the agent reads the brief.
+
+There is no prompt template here on purpose: the role file is the contract and
+`rh spawn` writes the session brief. A fixed prompt would make every session look
+the same.
 
 ## Placeholders
 
-Two different placeholder styles, deliberately different so they never collide:
-
-| Where | Style | Who fills it |
-|---|---|---|
-| `agents.commands.<role>`, `agents.spawn` (`.rh/env.json`) | `{model}` `{thinking}` `{skills}` `{prompt}` `{prompt_file}` `{root}` `{name}` `{role}` `{agent_name}` `{command}` | `rh` (from the config block) |
-| These example scripts / prompt templates | `{{STEP}}` `{{TASK}}` `{{DELIVERABLE}}` `{{VERIFY}}` | you, the agent, with `sed`/`envsubst` before calling `rh spawn` |
-
-`${HOME}`-style shell variables survive untouched; only `{lowercase}` braces are
-substituted by `rh`.
+`.rh/env.json` uses `{model}` `{thinking}` `{skills}` `{prompt}` `{prompt_file}`
+`{root}` `{name}` `{role}` `{agent_name}` `{command}`; `rh` fills them. Shell
+variables (`${HOME}`, `$ROOT`) survive untouched.
 
 ## Files
 
 | File | What it shows |
 |---|---|
 | `configure-env.sh` | writing the launch commands and the pane command into `.rh/env.json` once |
+| `envs/{pi,claude,codex}.sh` | the same settings for one harness each |
 | `spawn-researcher.sh` | handing one `PLAN.md` step to a fresh Researcher agent |
 | `spawn-critique.sh` | opening Critique with the artifacts to attack |
-| `prompts/orchestrator.md` | the session prompt for `rh resume` (`rh` adds project state around it) |
-| `prompts/{literature,researcher,reviewer,critique,writer}.md` | per-role task templates with `{{…}}` placeholders |
 
 ## The loop these scripts belong to
 

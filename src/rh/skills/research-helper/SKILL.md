@@ -22,8 +22,15 @@ Nothing here is advice. If a rule cannot be followed, stop and ask.
 4. **No empty placeholder files.** An artifact appears when it first has content.
 5. **No silent scope change.** Anything outside an approved `PLAN.md` needs approval first.
 6. **Never substitute a reference.** For a paywalled paper, ask the user for the PDF by DOI.
-7. **No result without a file.** A number that is not in `results/` with the script that produced
-   it does not exist and may not appear in `MANUSCRIPT.md`.
+7. **No result without a file, and no file without its script and datasheet.** A number that is
+   not in `results/` with the script that produced it does not exist and may not appear in
+   `MANUSCRIPT.md`. Register every produced result with `rh data add <result> --script <file>
+   [--from <datasheet>]`: the record carries the script, the datasheet(s) it read and a hash of
+   each file, and `rh data check` proves the link still holds — including that the script and
+   datasheet still have the bytes the result was made from. A newer run never overwrites a
+   registered result, and a wrong one is retired with a reason — see phase 6. In a typeset source
+   the evidence line is a comment (`// evidence: …` Typst, `% evidence: …` LaTeX); `rh verify`
+   reads both.
 8. **"Done" requires proof.** Tests green, plan steps checked, Critique has no open blocking
    question. A claim without evidence is rework.
 9. **`STATUS.md` is state, not the top authority — and it is your own work.** The precedence is
@@ -82,11 +89,12 @@ config and no project data.
   OUTPUT_LAYOUT.md     output skeleton plus the patterns comparable
                        papers follow (sections, equations, figures)   Literature    phase 3+
   GAPS.md              implementation sourcing and upstream gaps     Literature, Researcher  phase 3+
-  MANUSCRIPT.md        the write-up                                  Writer         phase 8
+  MANUSCRIPT.md        the write-up (markdown)                       Writer         phase 8
+  MANUSCRIPT.typ/.tex  the write-up when project.manuscript says typst|latex
   papers/              downloaded PDFs, named <firstauthor><year>_<slug>.pdf
                        keep them: never delete or move a downloaded paper
   .rh/logs/            event logs (§7)
-  .rh/agents/<role>.md the role itself. `rh init` writes the six starter roles, each carrying
+  .rh/agents/<role>.md the role itself. `rh init` writes the seven starter roles, each carrying
                        its §5 scope; narrow a role file with the user, and wire it into the
                        CLI's system-prompt area in `agents.commands.<role>`.
   .rh/agents/<name>.json  one file per spawned agent: state open|done|blocked|failed|closed,
@@ -95,7 +103,10 @@ config and no project data.
   .rh/briefs/<name>.md what that agent was told (role file, session facts, instructions)
   .rh/reports/<name>.md what it reported back — the Orchestrator reads this, never a pane
   src/                 implementation
-  results/             every produced number, table and figure, with the script that made it
+  results/             every produced number, table and figure, with the script that made it,
+                       registered in `.rh/data.json` (`rh data add`)
+  .rh/data.json        result → script + datasheet(s) + hash; checked by `rh data check`
+  .rh/sides.json       side projects tracked beside the main board (`rh side`)
 ```
 
 `rh` keeps the artifact markdown under `.rh/` when `.rh/` exists, and at the root otherwise. Both
@@ -183,6 +194,7 @@ is plain JSON.
   "project": {
     "name": "",            // label in prompts and status
     "git": false,          // true only if the user says this is already a repo
+    "manuscript": "typst", // markdown | typst | latex — how the Writer typesets; ask
     "environment": []      // [{name, version, note}]: the software this project runs
   },
   "gates": { "user_approves_plan": true, "critique_veto": true }
@@ -194,7 +206,8 @@ project root, name, how many parallel agents the user wants for planning and res
 backend, agent CLI, the exact launch command for that CLI (model, thinking level, how a skill is
 selected: write `{model}` `{thinking}` `{skills}` `{prompt}` where the flags go), the pane command
 (`agents.spawn`), skills to load, per-role models with thinking levels, planner models, search
-tool, reference manager, reading method, paywall policy, git, gates.
+tool, reference manager, reading method, paywall policy, the write-up format
+(`project.manuscript`: markdown, Typst or LaTeX) and the target venue/article type, git, gates.
 
 Offer only what the user names or confirms. Never invent a model or tool name, and never infer one
 from what happens to be installed: a binary on PATH does not mean this project should use it.
@@ -215,7 +228,7 @@ Every phase states its exit gate. Do not enter the next phase with a gate unmet.
 
 ### Phase 0, CONFIG: `.rh/env.json`, `.rh/agents/`, `.rh/CHECKLIST.md`
 
-`rh init` writes the workspace in one pass: the config, six role files (each with its §5 scope),
+`rh init` writes the workspace in one pass: the config, seven role files (each with its §5 scope),
 `.rh/CHECKLIST.md`, your to-do list for the session (environment values still to ask about, launch
 commands to wire, role files to tailor, `.rh/workflow.mmd` after the plan), and an empty
 `.rh/HANDOFF.md`. It walks a short questionnaire (name, agent count, backend, CLI, shell, split,
@@ -378,11 +391,35 @@ Tests are the contract. A step is done when its verification command succeeds an
 in `results/` with the generating script, the exact command, the seed and the date. Fix a bug at the
 root cause once, not at each call site.
 
+**Register what was produced.** `rh data add results/S07.csv --script src/s07.py --from
+data/input.csv --task S07` records the script, the datasheet(s) it read and a hash of each of them.
+Run `rh data check` before the gate: it fails on a result nobody registered, a missing script or
+datasheet, a result whose bytes changed under its record, and — just as important — a script or
+datasheet edited *after* the result was produced, because then the result no longer follows from
+today's code or data. A file that changed because a bug was fixed or a model improved is a **new
+run, not an edit**: write it to its own file and register it with `--replaces <old result>
+--reason "<what the old run got wrong>"`. The old file is archived to `.rh/.bak/`, removed from
+`results/` and its record becomes `superseded` with that reason — the information is kept, the stale
+number is not left beside the current one. A result that is simply wrong, with no successor, is
+retired the same way with `rh data drop <old result> --reason "<why>"`. Never overwrite a
+registered result in place; that is how a manuscript ends up citing a number nobody can reproduce.
+
+**Figures are evidence too.** The Graphiker (or the Orchestrator wearing that hat) owns them: one
+figure answers one question, every axis and colourbar carries its unit, and the figure script reads
+a registered data file and writes the figure so a clean re-run reproduces it. A figure is registered
+like any result (`rh data add`). The role file carries the data→picture choice; this skill does not
+repeat it. Check the environment record first — `.rh/env.json` (`project.environment`) and
+`.rh/ENVIRONMENT.md` — and draw with the tools it lists: that record holds what the user confirmed,
+not what the machine might have. Do not probe for a tool and do not install one. If a picture needs
+a tool the record lacks, ask the user; installation is an ask-first action (§6) and the record gains
+the tool when they agree. An installed binary you happen to find is not permission to use it.
+
 Anything outside the approved plan (a new dependency, a new experiment, scope drift) stops and asks.
 Drastic changes never happen on an agent's own initiative.
 
-Exit gate: every plan step except open `spike`s is checked, the full suite is green, and `results/`
-reproduces from a clean run.
+Exit gate: every plan step except open `spike`s is checked, the full suite is green, `results/`
+reproduces from a clean run, and `rh data check` passes (every result links its script and
+datasheet).
 
 ### Phase 7, CRITIQUE: verdict in `STATUS.md` and `.rh/logs/`
 
@@ -397,27 +434,41 @@ re-run Critique on the changed parts only.
 Exit gate: zero open blocking questions. With `gates.critique_veto` true, Critique can refuse the
 gate, and its refusal names the questions.
 
-### Phase 8, MANUSCRIPT: `MANUSCRIPT.md`
+### Phase 8, MANUSCRIPT: `MANUSCRIPT.md` / `MANUSCRIPT.typ` / `MANUSCRIPT.tex`
 
-The Writer drafts from artifacts only. Methods cite the versions from the environment record, every
-claim traces to a file in `results/` or an entry in `LITERATURE.md`, and every borrowed
-implementation is credited through `GAPS.md`. The setup comes from the single layout in
-`OUTPUT_LAYOUT.md`: open `MANUSCRIPT.md` with those headings in that order, carrying the listed
-topics, equations and figures. If the layout is wrong, fix `OUTPUT_LAYOUT.md` first and say why. The
-Reviewer checks claim against evidence, number against table, and section against layout; Critique
-signs off. Missing evidence is a hard stop: delete the claim, never soften it.
+The Writer drafts from artifacts only. Before the first sentence, read the target: `PROBLEM.md`'s
+**purpose** and `OUTPUT_LAYOUT.md`'s `Target:` and `Venue:` lines say what this is and for whom.
+Follow that venue's conventions and the single layout's headings, topics, equations and figures — the
+Writer knows the standard forms, so this skill does not dictate one. If the layout is wrong, fix
+`OUTPUT_LAYOUT.md` first and say why.
 
-**Every claim block ends with its own evidence line** — `evidence: results/S07.csv, LITERATURE.md` —
-naming the results file or literature record that carries its numbers, never the manuscript itself.
-Then `rh verify` pairs each claim with exactly those files: the path must exist, and every number in
-the claim (years and bracketed citations excepted) must appear in one of them. Without `--strict`
-an evidence-less claim is advisory; `rh verify --strict` fails it, and that is this phase's gate. The
-check is a floor, not a proof — it cannot tell whether a coincidental match is the intended one — so
-the Reviewer still reads claim against evidence.
+**Typeset it.** `project.manuscript` chooses the source: `markdown` (`MANUSCRIPT.md`), `typst`
+(`MANUSCRIPT.typ`) or `latex` (`MANUSCRIPT.tex`). Typst or LaTeX for a document someone will read or
+submit; Markdown for a working note. The source must compile and ship with its PDF — a document that
+does not build does not exist. Use the venue's template if the user has one, and the tools the
+environment record names (§6). Methods cite the versions from the environment record, every claim
+traces to a file in `results/` or an entry in `LITERATURE.md`, and every borrowed implementation is
+credited through `GAPS.md`.
 
-If the user writes in `papr` (`literature.library`), its Typst project can be the writing surface —
-the user names the file and `.rh/OUTPUT_LAYOUT.md` still drives the sections. `MANUSCRIPT.md` (or the
-named file) stays the record the Reviewer reads: a claim a tool renders is not a claim with evidence.
+**Every claim block ends with its own evidence line** — `evidence: results/S07.csv, LITERATURE.md`
+in Markdown, `// evidence: …` in Typst, `% evidence: …` in LaTeX — naming the results file or
+literature record that carries its numbers, never the manuscript itself. Then `rh verify` pairs
+each claim with exactly those files: the path must exist, every number in the claim (years and
+bracketed citations excepted) must appear in one of them, and a cited result must be registered,
+current and unchanged since it was produced — a file that exists but was never registered, one
+that was superseded, or one whose script/datasheet has moved fails the claim. Preamble and figure
+environments are setup, not claims. Without `--strict` an evidence-less claim is advisory; `rh
+verify --strict` fails it, and that is this phase's gate. The check is a floor, not a proof — it
+cannot tell whether a coincidental match is the intended one — so the Reviewer still reads claim
+against evidence, number against table, and section against layout; Critique signs off. Missing
+evidence is a hard stop: delete the claim, never soften it.
+
+The document carries its own **Limitations** (including every waived rule) and **Data
+availability** (the registered results and their scripts). Figures come from the Graphiker as
+vector PDF/SVG from registered data, each with a caption that states its question. If the user
+writes in `papr` (`literature.library`), its Typst project can be the writing surface — the user
+names the file and `.rh/OUTPUT_LAYOUT.md` still drives the sections. The source stays the record
+the Reviewer reads: a claim a tool renders is not a claim with evidence.
 
 Exit gate: every claim has an evidence line, `rh verify --strict` passes, no number disagrees with
 its source, and Critique has signed off.
@@ -452,7 +503,8 @@ already built.
 | **Researcher** | `src/`, `results/` | implement, test, probe tools, append to `OUTPUT_LAYOUT.md` from what it reads, ask for guidance | change scope, delete user files, install system packages, edit tests to pass |
 | **Reviewer** | review verdicts | read everything, file findings, demand evidence | fix what it finds; independence is the point |
 | **Critique** | the blocking-question list, the veto | question anything, block a gate, demand falsification | implement, soften its own findings |
-| **Writer** | `MANUSCRIPT.md` | draft, restructure, cite from artifacts | introduce evidence absent from `results/` or `LITERATURE.md` |
+| **Writer** | the write-up source and its PDF (`MANUSCRIPT.md`, `.typ` or `.tex`) | read the target venue and article type, draft and restructure, cite from artifacts, typeset in the configured format and compile it | introduce evidence absent from `results/` or `LITERATURE.md`, invent a venue style, or ship a document that does not compile |
+| **Graphiker** | figure and diagram files, `.rh/workflow.mmd` | choose the picture for the data, write one script per figure, draw with the tools the environment record names (plots, contours, CAD/vector drawings, Mermaid flows, SVG illustrations), register each output | invent data, draw a number no registered file carries, make a figure disagree with its caption, probe for tools, install a tool, write prose |
 
 The Orchestrator wears every hat that has no agent of its own:
 
@@ -463,9 +515,22 @@ The Orchestrator wears every hat that has no agent of its own:
 | 3 | Researcher, Critique | Literature, Reviewer, Writer |
 | 4 | Researcher, Critique, Reviewer | Literature, Writer |
 
-Critique gets its own agent from count 3 up, because a veto needs an independent context. When a
-hat's work would be reviewed by the same context that did the work, say so in `STATUS.md`: the user
-must know the review was not independent.
+Critique gets its own agent from count 3 up, because a veto needs an independent context. The
+Graphiker is not in that table: it is opened on demand when a deliverable needs figures, plates or
+diagrams, within `agents.count` like any other spawn — with no Graphiker open, the Orchestrator
+wears the hat. When a hat's work would be reviewed by the same context that did the work, say so in
+`STATUS.md`: the user must know the review was not independent.
+
+### Side projects
+
+Work the project needs but the main question does not — slides for a group meeting, a demo, a figure
+set for a talk — is a side project, not scope drift: track it with `rh side add "<name>"
+--purpose "<why>"`, then create its tasks with `rh add task "<title>" --side <name>`. Those tasks
+never move the main board, its progress bar, the phase rail or `rh preflight`; `rh side` and
+`rh tasks --side <name>` show their progress. No agent is allocated separately: whoever is already
+in the project takes the work, and a spawn can be briefed on the side by name. `rh side set <name>
+paused|done|dropped` records where it stands. A side project never blocks a main gate, and nothing
+from it is a main result until it is folded into the main plan with the user's approval.
 
 `rh` hardcodes no role information. A role is its file, `.rh/agents/<role>.md` (see `rh agent list`),
 which carries the role's rules and scope. `rh init` writes the starter roles, each with its §5 scope to narrow with the user; add a later one with
@@ -489,8 +554,7 @@ with the user if anything differs from `.rh/env.json`. You never learn the outco
 `rh agent status` lists `open | done | blocked | failed | closed` and each report path, and
 `rh agent wait --name <agent>` blocks when you want to wait. Confirm the close the same way (rule 13).
 `rh resume` always runs the Orchestrator in the terminal the user called it from; opening panes is
-your own work, not the resume command's. The `rh` repo's `examples/` holds starter scripts and
-per-role prompt templates with `{{PLACEHOLDER}}`s.
+your own work, not the resume command's.
 
 ### Spawning an agent, step by step
 
@@ -545,95 +609,20 @@ override. Routine success is not logged; the artifacts already show it.
 - what a future agent must not redo:
 ```
 
-## 8. Templates
+## 8. Artifact contracts
+
+`rh info <FILE>` is the one place an artifact's contract lives: purpose, owner, required
+sections, `--template` skeleton and the rules that apply. Run it before writing; this file does not
+repeat those skeletons, because a document copied from a house example stops being the document the
+venue asked for.
 
 `.rh/env.json` is the config object from §2, written with `rh env set` and never hand-edited
-silently. The environment record is written after interviewing the user. Any tool the user names is
-valid:
+silently. Everything else is judgement inside the contract: the layout, the venue's conventions and
+the evidence rules — not a style to imitate.
 
-```
-## Environment
-
-- meep 1.29.0, FDTD, 2D and 3D (user-confirmed)
-- jax: not used; the user prefers numpy on this machine
-- custom solver "foo" 2.0: user-named, not on PATH
-```
-
-`STATUS.md`
-
-```
-# Status, <project name>
-phase: 6 IMPLEMENT | step: S07 | updated: <ISO timestamp>
-agents: orchestrator=<model>  researcher=<model>  (backend: tmux window rh-<project>-researcher)
-blockers: none
-open questions for user: (numbered, each answerable in one line)
-waivers:
-- rule 7: <why this claim ships without its results file>
-history:
-- <ISO> S07 done, tests green (24 passed), results/S07.csv
-- <ISO> S06 done, tests green (24 passed), results/S06.csv
-```
-
-`.rh/HANDOFF.md` (written when the session ends; empty means nothing follows)
-
-```
-# Handoff, <ISO timestamp>
-
-## Next session
-- <first action, and why it is first>
-
-## Watch out
-- <blocker, open question, or trap the last session hit>
-```
-
-`OUTPUT_LAYOUT.md`
-
-```
-# Output layout, <manuscript | report | ...>
-
-Target: <what the user asked for> | Venue/audience: <if named> | Length: <target>
-
-## Patterns in comparable papers
-| pattern | papers | count | note |
-|---|---|---|---|
-| setup schematic as Fig 1 | A, B, D | 3 | left to right, labelled a to d |
-| governing equation before results | A, C | 2 | Eq. 1, in Methods |
-| measured against simulated curve | A, B, C, D | 4 | log y, dB |
-| comparison table against prior work | B, C | 2 | includes our metric |
-| uncertainty stated | D | 1 | the rest omit it |
-| explanation emphasis | A, B | 2 | physical intuition before math |
-
-## Per paper
-| paper (DOI) | copy or avoid | equations (form, placement) | figures (what, axes, units) | explanation emphasis | never shows |
-|---|---|---|---|---|---|
-| 10.1234/abcd | theory before simulation; clean Fig 1 | Eq. 1: <form>, in Methods | Fig 1 schematic; Fig 2 <x> against <y> (nm, dB) | intuition first, then derivation | error bars, baseline |
-
-## Our layout (single, edited in place)
-### 1 <Section heading>
-- purpose: <what this section must establish>
-- topics: <point 1>; <point 2>; <what must be stated explicitly>
-- equations: <Eq. n, form, where it comes from>
-- figures/tables: Fig 1 <what> (axes and units), data: <results/file>
-- evidence: <results/S05.csv | 10.1234/abcd §3>; changed by: <paper DOI, if this was driven by one>
-- status: <have data | data missing, step>
-### 2 <...>
-```
-
-Every note is either folded into this one layout or stays a note. Two layouts in the file is a
-defect.
-
-A `PLAN.md` step
-
-```
-### S07, <action>
-owner: researcher | deliverable: results/S07.csv
-verify: `uv run pytest tests/test_s07.py`
-depends on: S05 | risk: <what could invalidate it> | kind: build | spike
-timebox: 90m   # only for kind: spike
-```
-
-The shape is free. The plan is read by people and agents, not parsed. What matters is that each step
-names its verification and that someone creates the matching task with `rh add task`.
+A `PLAN.md` step names its id, owner, deliverable and verification; the shape is free, because the
+plan is read by people and agents, not parsed. Whoever owns the plan creates the matching task with
+`rh add task`.
 
 ## 9. Anti-patterns
 
@@ -653,8 +642,10 @@ Its state lives under `.rh/`:
   ENVIRONMENT.md  the environment notes (phase 2), prose not config
   CHECKLIST.md    the generated to-do list (setup, gates, rules)
   tasks.json      the board: phases, steps, subtasks, states idle|working|complete
+  data.json       result → script + datasheet(s) + sha256 (`rh data check`)
+  sides.json      side projects tracked beside the board (`rh side`)
   logs/ notes/ tmp/
-  workflow.mmd    the workflow diagram, authored by the Orchestrator or Researcher
+  workflow.mmd    the workflow diagram, authored by the Graphiker (or the Orchestrator/Researcher)
 ```
 
 Commands, by phase:
@@ -666,24 +657,28 @@ Commands, by phase:
 | `rh env set KEY=VALUE ...` | 0 | writes `.rh/env.json`, the only config file |
 | `rh add note\|literature\|gaps\|log <heading> -m "..."` | 3+ | appends under a heading, creating it if missing; literature takes a DOI |
 | `rh search <query>` | any | rg-based search over `.rh/` and the artifacts, no index |
-| `rh add task TITLE --id --deliverable --verify --subtask` | 4-6 | creates one board task with its subtasks |
+| `rh add task TITLE --id --deliverable --verify --subtask [--side NAME]` | 4-6 | creates one board task with its subtasks; `--side` keeps it under a side project |
 | `rh tasks info <id>` | any | one task or subtask in full: phase, owner, state, deliverable, verify, risk, timebox, dependencies, subtasks, timestamps (`--json`) |
 | `rh tasks rm <id> [--force]` | 4-6 | drop a task (with its subtasks) or one subtask; refuses `working` work and tasks others depend on unless `--force`; ids are never renumbered |
 | `rh tasks reorder <id> (--before\|--after) <id>` | 4-6 | move a task inside its phase; list order is display order |
-| `rh tasks set <id> idle\|working\|complete\|cancelled` | 5-6 | board state; subtask ids work too. `rh tasks` shows the board (cancelled work is counted in one footer line; `rh tasks -c` shows it) |
+| `rh tasks set <id> idle\|working\|complete\|cancelled` | 5-6 | board state; subtask ids work too. `rh tasks` shows the board with each subtask indented under its task (cancelled work is counted in one footer line; `rh tasks -c` shows it; `rh tasks --side NAME` shows one side project) |
 | `rh tasks phase` / `rh tasks phase N` | any | shows the phase and its gate, or advances it gated; `--force` waives, so record it (rule 11) |
 | `rh preflight [--json]` | any | reconciles board phase, `STATUS.md` header and the artifacts; names the source that lies and fixes nothing itself. Run it at session start, before any question (rule 9) |
 | `rh resume` / `rh -r` | any | execs the Orchestrator here, per `agents.commands.orchestrator`; `--dry-run` prints the command |
 | `rh spawn <role> [prompt]` | any | opens a role agent per §5: writes `.rh/briefs/<agent-name>.md`, launches with one line, records `state: open`; `--dry-run`, `--inline`, `--prompt-file`, `--split`, `--name` |
 | `rh agent status` / `rh agent done <name>` / `rh agent wait [--name]` | any | per-agent state `open\|done\|blocked\|failed\|closed` with its report path; `done` refuses an empty report, `--outcome closed` is the rule-13 close, `wait` blocks |
-| `rh verify [--strict] [--json]` | 8 | every claim block's `evidence:` line must exist, and every number in it must appear in a cited file (rule 7) |
+| `rh verify [--strict] [--json]` | 8 | every claim block's `evidence:` line must exist (plain, `//` or `%` comment), every number in it must appear in a cited file, and a cited result must be registered, current and unchanged since it was produced (rule 7); reads `MANUSCRIPT.md`, `.typ` or `.tex` per `project.manuscript` |
+| `rh data add RESULT --script FILE [--from DATASHEET] [--note] [--task ID] [--replaces OLD --reason WHY]` | 6+ | register a produced result with its script and datasheet(s), hashing all of them; `--replaces` archives the old run, removes it and keeps its record as `superseded` with the reason |
+| `rh data check [--json]` / `rh data ls` | 6+ | fail on an unregistered result, a changed result, a script or datasheet edited after the result, or a missing file; list the registry |
+| `rh data drop RESULT --reason WHY` | 6+ | retire a wrong result that has no successor: archived, removed, record kept as `superseded` with the reason |
+| `rh side add "<name>" [--purpose ...]` / `rh side ls\|show <name>\|set <name> <state>` | any | side projects tracked beside the main board; their tasks carry `side: <key>` and never move main progress |
 | `rh spawn terminal <cmd>` | any | opens a plain shell, not an agent |
 | `rh agent list` / `info <role>` / `write [role]` | any | list roles, render one role file, create missing starter files |
 | `rh doctor` | any | verify what the config names |
 | `rh agent status`, `rh log tail` | any | running agents, logs. Gate problems are printed by `rh tasks` and `rh status` |
 | `rh handoff` / `rh handoff --clear` | any | show the next-session handoff the Orchestrator wrote, or empty it after reading (rule 14) |
 | `rh info [FILE.md]` | any | what an artifact is for: owner, phase, sections, template, rules |
-| `rh workflow` | 4+ | displays `.rh/workflow.mmd`; `--tools`, `--example` |
+| `rh workflow` | 4+ | displays `.rh/workflow.mmd`; `--tools` lists installed renderers |
 
 ### Upgrading `rh`
 
@@ -697,13 +692,16 @@ the first, you run the other two with them:
    `notes/`, `HANDOFF.md`, `PLAN.md` and role files you have tailored are not touched;
 3. `rh doctor`, then record the new `rh` version in `.rh/ENVIRONMENT.md` and re-read it (rule 10).
    The checklist's `setup-rh-version` item stays pending until that record matches the running CLI.
+   Doctor also warns when a role file predates the running contract (`contract: rh <version>` at its
+   top): append the new clauses with the user — a tailored role file is never rewritten silently.
 
 Ask the user before the `--force` run: it is the step that archives and rewrites config and board.
 No network, no installation, no automatic upgrade happens at any point.
 
 Contracts that keep the two layers consistent:
 
-1. **`workflow.mmd` is agent-authored.** You or the Researcher writes it when the plan changes: the
+1. **`workflow.mmd` is agent-authored.** The Graphiker, or you or the Researcher when none is open,
+   writes it when the plan changes: the
    step DAG with dependencies and the current position, in the syntax of an installed renderer
    (`rh workflow --tools`). The CLI displays it and can render `--png` or `--svg`. With no renderer
    installed it lists options and the user picks; nothing is downloaded or installed automatically,

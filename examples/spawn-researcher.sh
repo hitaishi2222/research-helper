@@ -1,10 +1,9 @@
 #!/bin/sh
 # spawn-researcher.sh — hand ONE approved PLAN.md step to a fresh Researcher agent.
 #
-# Fill the <angle-bracket> values, then run it from the project root. The script
-# renders examples/prompts/researcher.md, then lets `rh spawn` append the role
-# contract (owned artifacts, board tasks, model, skills) and open the agent with
-# the command written in .rh/env.json.
+# Fill the <angle-bracket> values, then run it from the project root. `rh spawn`
+# appends the role contract (owned artifacts, board tasks, model, skills) and opens
+# the agent with the command written in .rh/env.json.
 set -eu
 
 ROOT="${RH_ROOT:-$(pwd)}"
@@ -19,20 +18,7 @@ if [ ! -f "$ROOT/.rh/env.json" ]; then
   exit 1
 fi
 
-# 1. render the task template ({{PLACEHOLDER}} style, filled here, not by rh)
-PROMPT="$ROOT/.rh/tmp/researcher-prompt.md"
-mkdir -p "$ROOT/.rh/tmp"
-sed -e "s|{{STEP}}|$STEP|g" \
-    -e "s|{{TASK}}|$TASK|g" \
-    -e "s|{{DELIVERABLE}}|$DELIVERABLE|g" \
-    -e "s|{{VERIFY}}|$VERIFY|g" \
-  "$ROOT/examples/prompts/researcher.md" > "$PROMPT"
+rh --root "$ROOT" spawn researcher \
+  "PLAN.md step $STEP: $TASK. Deliverable: $DELIVERABLE. Verify: $VERIFY."
 
-# 2. note the spawn where the Orchestrator's own log lives (SKILL.md rule 12)
-printf -- '- %s spawn researcher %s (see .rh/logs/)\n' "$(date -u +%FT%TZ)" "$STEP" \
-  >> "$ROOT/.rh/logs/spawns.md"
-
-# 3. open it: pane via agents.spawn, or a detached process with a log
-rh --root "$ROOT" spawn researcher --prompt-file "$PROMPT"
-
-echo "→ record the window in STATUS.md and close it when the step is verified (rule 13)"
+echo "→ record the spawn name in STATUS.md and close it when the step is verified (rule 13)"

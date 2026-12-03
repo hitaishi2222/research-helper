@@ -292,10 +292,12 @@ def test_papers_stay_at_root(tmp_path):
 
 
 def test_workflow_builtin_text_view(tmp_path, capsys):
-    src = workflow.mermaid_for_tasks([
-        {"id": "S01", "title": "probe", "state": "complete", "depends_on": []},
-        {"id": "S02", "title": "build", "state": "working", "depends_on": ["S01"]},
-    ])
+    src = (
+        "flowchart TD\n"
+        '    S01["S01 probe"]:::done\n'
+        '    S02["S02 build"]:::working\n'
+        "    S01 --> S02\n"
+    )
     art = workflow.render_text_graph(src)
     assert "S01" in art and "S02" in art
     assert "S01 → S02" in art
@@ -852,10 +854,19 @@ def _manuscript(root: Path, body: str):
     (root / ".rh" / "MANUSCRIPT.md").write_text(body)
 
 
+def _register_result(root: Path, result: str = "results/S01.csv") -> None:
+    """Register a fixture result so `rh verify` sees provenance, not just a file."""
+    (root / "src").mkdir(exist_ok=True)
+    (root / "src" / "make_fixture.py").write_text("print('fixture')\n")
+    assert run(["--root", str(root), "data", "add", result,
+                "--script", "src/make_fixture.py"]) == 0
+
+
 def test_verify_pairs_claims_with_their_cited_files(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     (tmp_path / "results" / "S01.csv").write_text("power,gain\n12,0.420\n")
+    _register_result(tmp_path)
     _manuscript(tmp_path, """# Title
 
 ## Results
@@ -877,6 +888,7 @@ def test_verify_flags_an_unmatched_number_and_a_missing_file(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     (tmp_path / "results" / "S01.csv").write_text("gain\n0.42\n")
+    _register_result(tmp_path)
     # 0.99 lives only in an uncited file: the cite is what the check reads
     (tmp_path / "results" / "other.csv").write_text("gain\n0.99\n")
     _manuscript(tmp_path, """## Results
@@ -2179,3 +2191,447 @@ def test_end_to_end_completion_contract_and_preflight(tmp_path, capsys):
     data = payload(capsys.readouterr().out, "{")
     assert data["fix_first"] == "STATUS.md"
     assert any(f["id"] == "phase-disagreement" for f in data["findings"])
+
+
+def test_graphiker_role_is_a_starter_with_the_picture_choice():
+    """The Graphiker's knowledge is in its role file — which chart for which data."""
+    assert "graphiker" in agents.STARTER_ROLES
+    text = agents.default_content("graphiker")
+    assert "Choosing the picture" in text
+    for shape in ("contour", "heatmap", "line plot", "bar chart", "Mermaid", "SVG"):
+        assert shape in text, shape
+    assert "agents.commands.graphiker" in text
+    assert "rh data add" in text
+    # it draws with what the environment record names, never with what it finds
+    assert ".rh/env.json" in text and "project.environment" in text
+    assert ".rh/ENVIRONMENT.md" in text
+    assert "never install one" in text
+    # still a generalized starter: no project facts baked in
+    for fact in ("papers/", "results/", "src/", "MANUSCRIPT.md", "phase 3"):
+        assert fact not in text, fact
+
+
+def test_init_writes_seven_roles_and_graphiker_is_listed(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    assert (tmp_path / ".rh" / "agents" / "graphiker.md").exists()
+    capsys.readouterr()
+    assert run(["--root", root, "agent", "list", "--json"]) == 0
+    rows = payload(capsys.readouterr().out, "[")
+    assert "graphiker" in {r["role"] for r in rows}
+
+
+def test_subtasks_are_indented_under_their_task(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    run(["--root", root, "add", "task", "main step", "--id", "S01",
+         "--subtask", "profile one cell", "--subtask", "fit the curve"])
+    run(["--root", root, "add", "task", "other step", "--id", "S02"])
+    capsys.readouterr()
+    assert run(["--root", root, "tasks"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("S01"))
+    assert "  ↳ S01.1" in lines[start + 1]
+    assert "profile one cell" in lines[start + 1]
+    assert "  ↳ S01.2" in lines[start + 2]
+    assert not any("↳" in line for line in lines[start:start + 1])
+
+
+def test_starter_role_files_carry_data_and_side_rules():
+    """The role file is the append-system-prompt contract, so 0.2.3 lands there too."""
+    orch = agents.default_content("orchestrator")
+    assert "rh data check" in orch and "rh side add" in orch
+    assert "Graphiker" in orch and "never an overwrite" in orch
+    assert "rh data add" in agents.default_content("researcher")
+    assert "rh data check" in agents.default_content("reviewer")
+    assert "script and datasheet" in agents.default_content("critique")
+    assert "rh data check" in agents.default_content("writer")
+    # each file still names its own launch contract, not a hardcoded command
+    for role in agents.STARTER_ROLES:
+        assert f"agents.commands.{role}" in agents.default_content(role), role
+
+
+def _result_fixture(root: Path) -> None:
+    (root / "results").mkdir(exist_ok=True)
+    (root / "src").mkdir(exist_ok=True)
+    (root / "data.csv").write_text("x,y\n1,2\n")
+    (root / "src" / "make.py").write_text("print(1)\n")
+    (root / "results" / "S01.csv").write_text("x,y\n0.4,0.5\n")
+
+
+def test_data_add_links_script_and_datasheet(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    _result_fixture(tmp_path)
+    capsys.readouterr()
+    assert run(["--root", root, "data", "add", "results/S01.csv",
+                "--script", "src/make.py", "--from", "data.csv",
+                "--note", "first run", "--json"]) == 0
+    entry = payload(capsys.readouterr().out, "{")
+    assert entry["result"] == "results/S01.csv"
+    assert entry["script"] == "src/make.py"
+    assert entry["sources"] == ["data.csv"]
+    assert entry["state"] == "current" and entry["sha256"]
+    assert run(["--root", root, "data", "check", "--json"]) == 0
+    report = payload(capsys.readouterr().out, "{")
+    assert report["ok"] is True and report["unregistered"] == []
+    # a script that does not exist is refused, not recorded
+    assert run(["--root", root, "data", "add", "results/S01.csv",
+                "--script", "src/nope.py"]) == 1
+
+
+def test_data_check_fails_on_an_unregistered_or_changed_result(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    _result_fixture(tmp_path)
+    run(["--root", root, "data", "add", "results/S01.csv", "--script", "src/make.py"])
+    (tmp_path / "results" / "S02.csv").write_text("x,y\n1,2\n")
+    capsys.readouterr()
+    assert run(["--root", root, "data", "check", "--json"]) == 1
+    report = payload(capsys.readouterr().out, "{")
+    assert report["unregistered"] == ["results/S02.csv"]
+    # the registered bytes changed under their record: a new run needs --replaces
+    (tmp_path / "results" / "S01.csv").write_text("x,y\n0.4,0.9\n")
+    assert run(["--root", root, "data", "check", "--json"]) == 1
+    report = payload(capsys.readouterr().out, "{")
+    assert any("changed since it was registered" in p for p in report["problems"])
+
+
+def test_data_replaces_archives_and_supersedes_with_a_reason(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    _result_fixture(tmp_path)
+    run(["--root", root, "data", "add", "results/S01.csv", "--script", "src/make.py",
+         "--from", "data.csv"])
+    (tmp_path / "results" / "S02.csv").write_text("x,y\n0.4,0.6\n")
+    capsys.readouterr()
+    args = ["--root", root, "data", "add", "results/S02.csv", "--script", "src/make.py",
+            "--replaces", "results/S01.csv"]
+    # a replacement without a reason is refused: the record must explain itself
+    assert run([*args, "--reason", " "]) == 1
+    assert (tmp_path / "results" / "S01.csv").exists()
+    assert run([*args, "--reason", "run 1 under-converged"]) == 0
+    assert not (tmp_path / "results" / "S01.csv").exists()  # stale run is gone
+    assert list((tmp_path / ".rh" / ".bak").glob("*/S01.csv"))  # but archived, not lost
+    assert run(["--root", root, "data", "check", "--json"]) == 0
+    report = payload(capsys.readouterr().out, "{")
+    old = next(e for e in report["entries"] if e["result"] == "results/S01.csv")
+    assert old["state"] == "superseded"
+    assert old["superseded"]["reason"] == "run 1 under-converged"
+    assert old["superseded"]["by"] == "results/S02.csv"
+    # the old file cannot be registered as a new run after it was replaced
+    (tmp_path / "results" / "S01.csv").write_text("x,y\n1,1\n")
+    assert run(["--root", root, "data", "add", "results/S01.csv",
+                "--script", "src/make.py"]) == 1
+
+
+def test_side_projects_stay_out_of_the_main_board(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    run(["--root", root, "add", "task", "main step", "--id", "S01"])
+    assert run(["--root", root, "side", "add", "conference slides",
+                "--purpose", "10 min talk"]) == 0
+    assert run(["--root", root, "add", "task", "make slides", "--id", "SL1",
+                "--side", "conference-slides", "--subtask", "outline"]) == 0
+    capsys.readouterr()
+    # the main board: side task hidden, counted in one footer line
+    assert run(["--root", root, "tasks", "--json"]) == 0
+    data = payload(capsys.readouterr().out, "{")
+    assert [t["id"] for t in data["tasks"]] == ["S01"]
+    assert data["summary"]["total"] == 1
+    assert run(["--root", root, "tasks"]) == 0
+    out = capsys.readouterr().out
+    assert "SL1" not in out
+    assert "1 side-project task(s) (conference-slides)" in out
+    # the side view shows it, indented subtask included
+    assert run(["--root", root, "tasks", "--side", "conference-slides"]) == 0
+    out = capsys.readouterr().out
+    assert "SL1" in out and "↳ SL1.1" in out and "main step" not in out
+    assert run(["--root", root, "side", "ls", "--json"]) == 0
+    sides = payload(capsys.readouterr().out, "[")
+    assert sides[0]["tasks"]["total"] == 1
+    # a task cannot point at a side that does not exist
+    assert run(["--root", root, "add", "task", "x", "--id", "X1", "--side", "nope"]) == 1
+    # the side never moves the main phase gate: S01 is still the only main task
+    assert run(["--root", root, "status", "--json"]) == 0
+    assert payload(capsys.readouterr().out, "{")["summary"]["total"] == 1
+
+
+def test_side_project_can_be_paused_and_done(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    run(["--root", root, "side", "add", "demo"])
+    capsys.readouterr()
+    assert run(["--root", root, "side", "set", "demo", "paused"]) == 0
+    assert run(["--root", root, "side", "set", "demo", "done"]) == 0
+    assert run(["--root", root, "side", "set", "demo", "invalid"]) == 2
+    assert run(["--root", root, "side", "show", "demo", "--json"]) == 0
+    assert payload(capsys.readouterr().out, "{")["state"] == "done"
+
+
+def test_data_hash_pins_the_script_and_datasheets(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    _result_fixture(tmp_path)  # data.csv, src/make.py, results/S01.csv
+    run(["--root", root, "data", "add", "results/S01.csv",
+         "--script", "src/make.py", "--from", "data.csv"])
+    capsys.readouterr()
+    assert run(["--root", root, "data", "check", "--json"]) == 0
+    capsys.readouterr()
+    # edit the script after the number was produced: the link is now a lie
+    (tmp_path / "src" / "make.py").write_text("print(2)\n")
+    assert run(["--root", root, "data", "check", "--json"]) == 1
+    report = payload(capsys.readouterr().out, "{")
+    assert any("script src/make.py changed since this result" in p
+               for p in report["problems"])
+    # the phase gate carries it too
+    assert run(["--root", root, "tasks", "--json"]) == 0
+    gate = payload(capsys.readouterr().out, "{")["gate"]
+    assert any("data provenance" in p and "script" in p for p in gate["problems"])
+    # re-registering the same result pins the current script/datasheet state
+    assert run(["--root", root, "data", "add", "results/S01.csv",
+                "--script", "src/make.py", "--from", "data.csv"]) == 0
+    # then a datasheet edit is caught in its own right
+    (tmp_path / "data.csv").write_text("x,y\n9,9\n")
+    capsys.readouterr()
+    assert run(["--root", root, "data", "check", "--json"]) == 1
+    report = payload(capsys.readouterr().out, "{")
+    assert any("datasheet data.csv changed" in p for p in report["problems"])
+
+
+def test_data_recheck_reuses_recorded_hashes(tmp_path, monkeypatch):
+    """A check on unchanged files must not re-read every byte (size+mtime fast path)."""
+    from rh import data as data_mod
+
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    _result_fixture(tmp_path)
+    run(["--root", root, "data", "add", "results/S01.csv",
+         "--script", "src/make.py", "--from", "data.csv"])
+    calls = []
+    real_sha = data_mod._sha
+
+    def counting(path):
+        calls.append(path)
+        return real_sha(path)
+
+    monkeypatch.setattr(data_mod, "_sha", counting)
+    assert data_mod.DataStore(tmp_path).check()["ok"] is True
+    assert calls == []  # result, script and datasheet all reused their hashes
+
+
+def test_data_drop_retires_a_wrong_result_with_its_reason(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    _result_fixture(tmp_path)
+    run(["--root", root, "data", "add", "results/S01.csv", "--script", "src/make.py"])
+    capsys.readouterr()
+    # a drop without a reason would lose why it happened
+    assert run(["--root", root, "data", "drop", "results/S01.csv"]) == 1
+    assert (tmp_path / "results" / "S01.csv").exists()
+    assert run(["--root", root, "data", "drop", "results/S01.csv",
+                "--reason", "wrong integrator"]) == 0
+    assert not (tmp_path / "results" / "S01.csv").exists()
+    assert list((tmp_path / ".rh" / ".bak").glob("*/S01.csv"))
+    assert run(["--root", root, "data", "check", "--json"]) == 0
+    report = payload(capsys.readouterr().out, "{")
+    old = report["entries"][0]
+    assert old["state"] == "superseded"
+    assert old["superseded"]["reason"] == "wrong integrator"
+    assert old["superseded"]["by"] == ""
+    # a dropped path is retired, never silently re-registered
+    (tmp_path / "results" / "S01.csv").write_text("x,y\n1,1\n")
+    assert run(["--root", root, "data", "add", "results/S01.csv",
+                "--script", "src/make.py"]) == 1
+
+
+def test_verify_refuses_an_unregistered_or_superseded_result(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    (tmp_path / "results" / "S01.csv").write_text("gain\n0.42\n")
+    _manuscript(tmp_path, "## Results\n\nThe gain was 0.42.\nevidence: results/S01.csv\n")
+    capsys.readouterr()
+    assert run(["--root", root, "verify", "--json"]) == 1
+    types = [f["type"] for f in payload(capsys.readouterr().out, "{")["findings"]]
+    assert "unregistered-result" in types
+    # registering it is not enough if the script moved after the result was made
+    _register_result(tmp_path)
+    (tmp_path / "src" / "make_fixture.py").write_text("print('fixed')\n")
+    capsys.readouterr()
+    assert run(["--root", root, "verify", "--json"]) == 1
+    assert "stale-result" in [
+        f["type"] for f in payload(capsys.readouterr().out, "{")["findings"]
+    ]
+    # re-pin the current script, then retire the result while a copy is still on disk
+    run(["--root", root, "data", "add", "results/S01.csv",
+         "--script", "src/make_fixture.py"])
+    (tmp_path / "results" / "S02.csv").write_text("gain\n0.42\n")
+    run(["--root", root, "data", "add", "results/S02.csv", "--script",
+         "src/make_fixture.py", "--replaces", "results/S01.csv",
+         "--reason", "integration fixed"])
+    (tmp_path / "results" / "S01.csv").write_text("gain\n0.42\n")  # a stray copy
+    capsys.readouterr()
+    assert run(["--root", root, "verify", "--json"]) == 1
+    finding = next(
+        f for f in payload(capsys.readouterr().out, "{")["findings"]
+        if f["type"] == "superseded-result"
+    )
+    assert "integration fixed" in finding["message"]
+
+
+def test_parallel_writes_are_serialized(tmp_path):
+    """Parallel panes share the board: a lost update is a lost experiment."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    root = tmp_path
+    run(["--root", str(root), "init", "--non-interactive"])
+    store = tasks.TaskStore(root)
+
+    def add(i):
+        store.add(f"task {i}", task_id=f"T{i}")
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(add, range(32)))
+    assert len(tasks.TaskStore(root).list()) == 32
+
+
+def test_role_contract_marker_and_doctor_warning(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    assert agents.CONTRACT_MARK in agents.default_content("researcher")
+    assert agents.CONTRACT_MARK in agents.read_role(tmp_path, "researcher")
+    run(["--root", root, "env", "set", "agents.shell=sh",
+         "agents.commands.researcher=sh --model {model} --system-prompt-file {agent_file} --prompt-file {prompt_file}"])
+    capsys.readouterr()
+    assert run(["--root", root, "doctor", "--json"]) == 0
+    checks = {c["id"]: c for c in payload(capsys.readouterr().out, "{")["checks"]}
+    assert checks["role-contract"]["warn"] is False
+    # a tailored file from an older rh keeps running, but doctor says it is stale
+    role = tmp_path / ".rh" / "agents" / "researcher.md"
+    role.write_text(role.read_text().replace(agents.CONTRACT_MARK, "contract: rh 0.0.1"))
+    assert run(["--root", root, "doctor", "--json"]) == 0
+    checks = {c["id"]: c for c in payload(capsys.readouterr().out, "{")["checks"]}
+    assert checks["role-contract"]["warn"] is True
+    assert "researcher" in checks["role-contract"]["detail"]
+
+
+def test_status_and_side_list_show_side_progress(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    run(["--root", root, "side", "add", "talk deck"])
+    run(["--root", root, "add", "task", "outline", "--id", "SL1", "--side", "talk-deck"])
+    capsys.readouterr()
+    assert run(["--root", root, "status", "--json"]) == 0
+    status = payload(capsys.readouterr().out, "{")
+    assert status["sides"][0]["key"] == "talk-deck"
+    assert status["sides"][0]["tasks"]["total"] == 1
+    assert run(["--root", root, "status"]) == 0
+    assert "side projects: talk-deck 0/1 active" in capsys.readouterr().out
+    # a done side with work still open is flagged, not silently closed
+    run(["--root", root, "side", "set", "talk-deck", "done"])
+    run(["--root", root, "tasks", "set", "SL1", "working"])
+    capsys.readouterr()
+    assert run(["--root", root, "side"]) == 0
+    assert "⚠ open tasks" in capsys.readouterr().out
+
+
+def test_data_pins_upgrade_an_old_record(tmp_path, capsys):
+    """An entry from pre-hash rh is not silently trusted: it says how to pin it."""
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    _result_fixture(tmp_path)
+    run(["--root", root, "data", "add", "results/S01.csv", "--script", "src/make.py"])
+    registry = tmp_path / ".rh" / "data.json"
+    data = json.loads(registry.read_text())
+    data["entries"][0].pop("script_sha256")
+    registry.write_text(json.dumps(data))
+    capsys.readouterr()
+    assert run(["--root", root, "data", "check", "--json"]) == 1
+    problems = payload(capsys.readouterr().out, "{")["problems"]
+    assert any("script hash not pinned" in p and "rh data add" in p for p in problems)
+    assert run(["--root", root, "data", "add", "results/S01.csv",
+                "--script", "src/make.py"]) == 0
+    assert run(["--root", root, "data", "check", "--json"]) == 0
+
+
+def test_manuscript_format_is_config_and_resolves_the_source(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    assert run(["--root", root, "env", "set", "project.manuscript=typst"]) == 0
+    capsys.readouterr()
+    assert run(["--root", root, "env", "show", "--json"]) == 0
+    assert payload(capsys.readouterr().out, "{")["project"]["manuscript"] == "typst"
+    # `rh info` describes one contract, whichever source the format names
+    assert run(["--root", root, "info", "MANUSCRIPT.typ", "--json"]) == 0
+    data = payload(capsys.readouterr().out, "{")
+    assert data["file"] == "MANUSCRIPT.md"
+    assert data["path"].endswith("MANUSCRIPT.typ")
+    env = config.deep_merge(config.DEFAULT_ENV, {"project": {"manuscript": "docx"}})
+    assert any("project.manuscript" in p for p in config.validate(env))
+
+
+def test_verify_reads_a_typst_source(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    (tmp_path / "results" / "S01.csv").write_text("gain\n0.42\n")
+    _register_result(tmp_path)
+    run(["--root", root, "env", "set", "project.manuscript=typst"])
+    source = tmp_path / ".rh" / "MANUSCRIPT.typ"
+    source.write_text(
+        '#set page(paper: "a4", margin: 2.5cm)\n'
+        "#set text(size: 11pt)\n\n"
+        "= Results\n\n"
+        "The gain was 0.42. // evidence: results/S01.csv\n\n"
+        '#figure(image("fig.svg"), caption: [Gain 0.42 at 12 mW from run 7])\n'
+    )
+    capsys.readouterr()
+    assert run(["--root", root, "verify", "--strict", "--json"]) == 0
+    data = payload(capsys.readouterr().out, "{")
+    assert data["format"] == "typst" and data["claims"] == 1
+    # preamble numbers and the figure block are setup, not claims
+    source.write_text(source.read_text().replace("0.42. //", "0.99. //"))
+    capsys.readouterr()
+    assert run(["--root", root, "verify", "--json"]) == 1
+    findings = payload(capsys.readouterr().out, "{")["findings"]
+    assert any(f["type"] == "unmatched-number" for f in findings)
+
+
+def test_verify_reads_a_latex_source(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    (tmp_path / "results" / "S01.csv").write_text("gain\n0.42\n")
+    _register_result(tmp_path)
+    run(["--root", root, "env", "set", "project.manuscript=latex"])
+    source = tmp_path / "MANUSCRIPT.tex"
+    source.write_text(
+        "\\documentclass[11pt]{article}\n"
+        "\\usepackage{graphicx}\n"
+        "\\begin{document}\n"
+        "\\section{Results}\n\n"
+        "The gain was 0.42.\n"
+        "% evidence: results/S01.csv\n"
+        "\n"
+        "\\end{document}\n"
+    )
+    capsys.readouterr()
+    assert run(["--root", root, "verify", "--strict", "--json"]) == 0
+    data = payload(capsys.readouterr().out, "{")
+    assert data["format"] == "latex" and data["claims"] == 1
+    source.write_text(source.read_text().replace("0.42.", "0.99."))
+    capsys.readouterr()
+    assert run(["--root", root, "verify", "--json"]) == 1
+    assert "unmatched-number" in [
+        f["type"] for f in payload(capsys.readouterr().out, "{")["findings"]
+    ]
+
+
+def test_verify_falls_back_to_an_existing_markdown_source(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    (tmp_path / "results" / "S01.csv").write_text("gain\n0.42\n")
+    _register_result(tmp_path)
+    run(["--root", root, "env", "set", "project.manuscript=typst"])
+    _manuscript(tmp_path, "## Results\n\nThe gain was 0.42.\nevidence: results/S01.csv\n")
+    capsys.readouterr()
+    assert run(["--root", root, "verify", "--strict", "--json"]) == 0
+    assert payload(capsys.readouterr().out, "{")["format"] == "markdown"

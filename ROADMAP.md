@@ -94,6 +94,40 @@ procedure. Both shipped in 0.2.1 (see `CHANGELOG.md`).
 - [x] `rh init --force` keeps manual checklist ticks and recomputes generated ones;
       the upgrade procedure lives in SKILL.md §10
 
+## v0.2.3 — Figures, provenance, side projects ✅
+
+Shipped in 0.2.3 (see `CHANGELOG.md`).
+
+- [x] `graphiker` role — figures, plots, 2-D fields, CAD/vector drawings, Mermaid
+      flows and SVG illustrations, with the data→picture choice in the role file
+- [x] typeset write-up — `project.manuscript` (markdown | typst | latex); the Writer
+      follows the target venue/article type from `PROBLEM.md` / `OUTPUT_LAYOUT.md`
+      and compiles the document; `rh verify` reads `MANUSCRIPT.md`, `.typ` or `.tex`
+      and accepts `//`/`%` evidence comments
+- [x] `rh data add|check|drop|ls` — every result registered with its script, datasheet(s)
+      and a sha256 of each; the check fails on an unregistered or changed result, and
+      on a script or datasheet edited after the result was produced
+- [x] `rh data drop RESULT --reason` — retire a wrong result with no successor
+- [x] provenance is enforced: `rh tasks`/`rh status`/`rh tasks phase` carry the
+      `rh data check` warnings, and `rh verify` requires a cited result to be
+      registered and current
+- [x] `.rh/*.json` writes take one advisory lock, so parallel panes cannot lose a
+      board or registry update (unix `flock`; Windows stays unlocked)
+- [x] role files carry `contract: rh <version>`; `rh doctor` warns when one predates
+      the running CLI instead of letting a stale system prompt run silently
+- [x] `rh status` shows side-project progress, and `rh side` flags an active side
+      with no tasks or a finished one with work still open
+- [x] `rh data add --replaces OLD --reason WHY` — a new run archives the old file to
+      `.rh/.bak/`, removes it from `results/`, and keeps the superseded record
+- [x] side projects (`rh side`, `rh add task --side`) — tracked beside the main board
+      without moving its progress, gates or preflight; no extra agent allocated
+- [x] `rh tasks` indents each subtask under its task
+- [x] starter agent files (`.rh/agents/<role>.md`, wired in as the system prompt with
+      `{agent_file}` / `--append-system-prompt`) carry the new work: the Orchestrator
+      opens the Graphiker, gates on `rh data check` and tracks side projects; the
+      Researcher registers each result, Reviewer and Critique demand its script and
+      datasheet, the Writer may not cite a result that fails the check
+
 ## v0.3 — Orchestration
 
 The CLI now both prepares and opens the harness: `rh resume` runs the Orchestrator
@@ -105,7 +139,7 @@ role agent with the command written there.
 - [x] `rh info <FILE.md>` — purpose / owner / phase / sections / template per artifact
 - [x] `rh resume` honours `agents.roles.orchestrator` (model + thinking) and
       `agents.commands.orchestrator`, loading only `agents.skills`
-- [x] `examples/` — starter spawn scripts + per-role prompt templates
+- [x] `examples/` — starter spawn and configuration scripts
 - [x] `rh spawn terminal <cmd>` — shell terminal in a new pane (`agents.shell`, `agents.split`)
 - [x] `.rh/agents/<role>.md` per-role files + `rh agent list|info|write` (no role
       info hardcoded; `{agent_file}` wires the role file into the CLI system-prompt flag)
@@ -114,6 +148,9 @@ role agent with the command written there.
 
 A tangent is real work, so it goes on the board instead of living in the chat:
 whoever notices it records it, timeboxes it, and brings it back to the user.
+(A *side project* — a talk deck, a demo — shipped in 0.2.3 as `rh side`, outside the
+main board. A sidequest is different: it branches from a main step and must not
+silently become the main line.)
 
 - [ ] `rh add task --kind sidequest "..."` — a sidequest carries the step it branched
       from, why it came up, a timebox, and its own state; it shows on `rh tasks` under

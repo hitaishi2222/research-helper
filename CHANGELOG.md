@@ -4,6 +4,87 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 [Keep a Changelog](https://keepachangelog.com/1.1.0/); this project uses
 [semantic versioning](https://semver.org/).
 
+## [0.2.3] — 2026-11-19
+
+Figures get their own role, data gets provenance, and side work stops touching the
+main board. From `ISSUES.md`.
+
+### Added
+
+- **`graphiker` starter role** — figures, plots, 2-D fields and contours, CAD/vector
+  drawings, Mermaid flows and SVG illustrations, with the data→picture choice in
+  the role file. It reads what to draw with from the environment record
+  (`.rh/env.json` `project.environment` + `.rh/ENVIRONMENT.md`) and never probes or
+  installs a tool; a needed install is an ask-first action. `rh init` writes seven
+  roles now; the Graphiker is opened on demand (it is not an `agents.count` slot of
+  its own), and `agents.roles.graphiker` / `agents.commands.graphiker` set its model
+  and launch command.
+- **`rh data add|check|drop|ls`** — `.rh/data.json` records every produced result with
+  its producing script, the datasheet(s) it read and a sha256 of each. `rh data
+  check` fails on an unregistered result, a changed result, a missing file, and a
+  script or datasheet edited *after* the result was produced. Hashes are reused
+  while (size, mtime) is unchanged, so a check on an unchanged tree reads no bytes.
+  Named in the phase-6 exit gate, the checklist, `rh tasks`/`rh status` warnings and
+  `rh tasks phase`.
+- **`rh data drop RESULT --reason "…"`** — retire a wrong result that has no
+  successor: archived, removed from `results/`, its record kept as `superseded`
+  with the reason (same discipline as `--replaces`).
+- **Typeset write-ups** — `project.manuscript` chooses `markdown` (default),
+  `typst` (`MANUSCRIPT.typ`) or `latex` (`MANUSCRIPT.tex`); the Writer reads the
+  target venue/article type from `PROBLEM.md` and `OUTPUT_LAYOUT.md`, follows that
+  venue's structure, typesets and compiles the document. `rh verify` reads all three
+  sources and treats `// evidence: …` (Typst) or `% evidence: …` (LaTeX) as the
+  evidence line; preamble and figure/table environments are not treated as claims.
+  `rh info MANUSCRIPT.typ` / `.tex` resolve to the same contract as `MANUSCRIPT.md`.
+- **`rh verify` enforces provenance** — a cited `results/` file must be registered,
+  current and unchanged since it was produced; an unregistered, superseded or stale
+  result fails the claim.
+- **`rh status` shows side-project progress**, and `rh side` flags an active side
+  with no tasks or a done/paused one with work still open.
+- **`.rh/*.json` writes share one advisory lock** (`.rh/.lock`, `flock`) — parallel
+  panes can no longer lose a board, registry or side-project update. Windows runs
+  unlocked for now.
+- **Role files carry `contract: rh <version>`** — `rh doctor` warns when a role file
+  predates the running CLI, so a stale system prompt is visible instead of silent.
+  `rh init --force` still refreshes only untouched scaffolds; a tailored file is
+  edited with the user (SKILL.md §10 upgrade step).
+- **`rh data add … --replaces OLD --reason "…"`** — a new run gets its own file and
+  retires the old one: archived to `.rh/.bak/`, removed from `results/`, its record
+  kept as `superseded` with the reason. An overwritten result is refused, so a
+  manuscript cannot cite bytes nobody can reproduce.
+- **Starter role files carry the 0.2.3 work** — the files `.rh/agents/<role>.md` that
+  are appended to an agent's system prompt: the Orchestrator opens the Graphiker, gates
+  on `rh data check` and tracks side projects (`rh side add`, `rh add task --side`);
+  the Researcher registers every result with its script and datasheet; Reviewer and
+  Critique demand that provenance; the Writer may not cite a result that fails
+  `rh data check`. `rh init --force` refreshes untouched scaffolds; a tailored role
+  file is left alone and is edited with the user.
+- **`rh side add|ls|show|set` + `rh add task --side`** — side projects
+  (`.rh/sides.json`) such as a talk deck. Their tasks carry `side: <key>` and never
+  move the main board, progress bar, phase rail or `rh preflight`; `rh tasks
+  --side NAME` and `rh side` show their progress. No agent is allocated separately.
+
+### Changed
+
+- **No house document format.** The skill no longer carries a Typst/LaTeX/Markdown
+  skeleton, a filled-in `OUTPUT_LAYOUT.md`, or a venue-structure checklist: the
+  Writer follows the target venue, `OUTPUT_LAYOUT.md` and `rh info`, so reports,
+  slides and manuscripts do not converge on one house look. Artifact `template`
+  fields are now skeletons with placeholders, not worked examples.
+- **`SKILL.md` §8 no longer duplicates the artifact templates** — `rh info <FILE>`
+  (and `--template`) is the single copy.
+- **`rh workflow --example` / `--phases` are gone** — the CLI displays the
+  agent-authored diagram and no longer ships a house starter (the generators and
+  their template went with it).
+- **The per-role prompt examples are gone** (`examples/prompts/`): the role file is
+  the contract and `rh spawn` writes the brief, so a fixed prompt added a second,
+  drifting description. The spawn scripts pass a short instruction instead.
+- **`rh tasks` indents each subtask under its task**, with its own state, instead of
+  a flat list; the footer counts side-project tasks out of the main board.
+- **SKILL.md** rule 7 now requires the script and datasheet registration; phase 6
+  covers provenance, superseding and figures; §5 adds the Graphiker row and a side
+  project subsection; §10 lists `rh data` and `rh side`.
+
 ## [0.2.2] — 2026-11-19
 
 An agent can finish without the Orchestrator reading a screen, and session state

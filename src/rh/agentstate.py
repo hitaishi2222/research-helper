@@ -166,6 +166,7 @@ def _resolve(root: Path, report: str) -> Path:
     return p if p.is_absolute() else (root / p)
 
 
+@paths.serialized_root
 def mark_done(
     root: Path,
     name: str,

@@ -10,6 +10,7 @@ import shlex
 import shutil
 from pathlib import Path
 
+from . import __version__
 from . import agents as agents_mod
 from . import config, paths
 from .spawn import detect_shell
@@ -125,6 +126,28 @@ def check(root: Path, env: dict | None = None) -> dict:
                      "edit a tailored file with the user"
             ),
         })
+    # role contract: a tailored role file written against an older rh still runs,
+    # but its system prompt lacks the newer clauses — advisory, like completion.
+    checked_roles = sorted(command_roles | configured_roles)
+    if checked_roles:
+        stale = []
+        for role in checked_roles:
+            text = agents_mod.read_role(root, role)
+            if text is not None and agents_mod.CONTRACT_MARK not in text:
+                stale.append(role)
+        c.append({
+            "id": "role-contract",
+            "ok": True,
+            "warn": bool(stale),
+            "detail": (
+                "every role file names the running contract"
+                if not stale
+                else f"{', '.join(stale)} predate rh {__version__} — append the new "
+                     "clauses with the user (SKILL.md §10); `rh init --force` refreshes "
+                     "only untouched scaffolds"
+            ),
+        })
+
     if not configured:
         add("commands", False,
             "no agents.commands.<role> template set — rh resume/spawn have nothing to run; "

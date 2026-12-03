@@ -4,12 +4,20 @@ Priority: explicit --root, RH_ROOT, cwd walk-up for `.rh/`, cwd.
 """
 from __future__ import annotations
 
+import contextlib
+import functools
 import os
 import shutil
 from datetime import datetime
 from pathlib import Path
 
+try:  # advisory file lock; Windows has no fcntl (see `locked`)
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None
+
 RH_DIR = ".rh"
+LOCK_FILE = ".lock"
 
 # Files kept under .rh/ (clean workspace). src/, results/, papers/ stay at root.
 RH_ARTIFACTS = {
@@ -46,6 +54,54 @@ def resolve_root(cli_root: str | None = None) -> Path:
 
 def rh_dir(root: Path) -> Path:
     return root / RH_DIR
+
+
+@contextlib.contextmanager
+def locked(root: Path):
+    """Serialize a `.rh/*.json` read-modify-write across parallel agents.
+
+    Advisory `flock` on `.rh/.lock`: two `rh add task` / `rh data add` calls from
+    different panes take turns, so neither loses the other's write. Every store
+    method that reads then saves runs inside this.
+
+    shortcut: fcntl only, so a Windows run is unlocked; add an msvcrt branch if
+    Windows becomes a target.
+    """
+    d = rh_dir(root)
+    d.mkdir(parents=True, exist_ok=True)
+    handle = (d / LOCK_FILE).open("a+b")
+    try:
+        if fcntl is not None:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            if fcntl is not None:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
+
+
+def serialized(method):
+    """Run a store method (`self.root`) under the project write lock."""
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with locked(self.root):
+            return method(self, *args, **kwargs)
+
+    return wrapper
+
+
+def serialized_root(fn):
+    """Run a `fn(root, ...)` function under the project write lock."""
+
+    @functools.wraps(fn)
+    def wrapper(root, *args, **kwargs):
+        with locked(root):
+            return fn(root, *args, **kwargs)
+
+    return wrapper
 
 
 def _bak_dir(root: Path) -> Path:

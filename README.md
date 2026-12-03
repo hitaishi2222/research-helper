@@ -62,7 +62,7 @@ rh init --force                  # archive a copy of env.json/tasks.json to .rh/
 rh init --clean                   # archive the whole .rh/ (event logs, notes) then recreate it
 rh env set agents.count=2 agents.backend=tmux agents.cli=pi \
   agents.skills=research-helper,crw literature.search=crw \
-  literature.library=papr project.git=true
+  literature.library=papr project.manuscript=typst project.git=true
 rh env show                 # config as a table, validated
 rh tasks phase 4            # gated: refuses to skip unmet exits
 rh tasks phase              # what the current phase still needs
@@ -92,20 +92,24 @@ A tool on `PATH` does not mean this project should use it.
 | `rh add layout <heading> [-m BODY]` | append to `OUTPUT_LAYOUT.md` (patterns + our layout) |
 | `rh add gaps\|problem\|plan\|status\|manuscript <heading> [-m BODY]` | same for the other artifacts |
 | `rh add log --role R --title T [-m BODY]` | §7 log file |
-| `rh add task "title" [--id S01] [--phase N] [--owner ROLE] [--state idle\|working\|complete\|cancelled] [--verify CMD] [--deliverable FILE] [--depends-on S01,S02] [--kind build\|spike]` | add a board task |
+| `rh add task "title" [--id S01] [--phase N] [--owner ROLE] [--state idle\|working\|complete\|cancelled] [--verify CMD] [--deliverable FILE] [--depends-on S01,S02] [--kind build\|spike] [--side NAME]` | add a board task, optionally under a side project |
 | `rh search <query> [--max N]` | rg-first local search over `.rh/` + artifacts |
 | `rh tasks set <id> <idle\|working\|complete\|cancelled>` | change a task or subtask state (`cancelled` = plan killed by a later finding) |
 | `rh tasks info <id> [--json]` | one task or subtask in full: phase, owner, state, deliverable, verify, risk, timebox, dependencies, subtasks, timestamps |
 | `rh tasks rm <id> [--force]` | drop a task (with its subtasks) or one subtask; refuses `working` work and tasks others depend on unless `--force`; ids are never renumbered |
 | `rh tasks reorder <id> (--before \| --after) <id>` | move a task inside its phase; list order is display order. Hand-editing `.rh/tasks.json` for removal/reordering is allowed after user approval (valid JSON, ids and `current_phase` untouched) |
-| `rh tasks [--phase N] [--state S] [--cancelled]` | the board: every task + subtask, state, progress bars; cancelled tasks are counted in one footer line — `-c`/`--cancelled` shows them |
+| `rh tasks [--phase N] [--state S] [--cancelled] [--side NAME]` | the board: every task, its subtasks indented under it, state and progress bars; cancelled tasks are counted in one footer line (`-c` shows them), side-project tasks in another (`--side NAME` shows one) |
 | `rh tasks phase [0-9]` | show the current phase and its exit gate, or set the phase — **gated**; `--force` records a waiver |
-| `rh status` | header, phase rail, per-phase progress; warns while a `project.inputs` entry is assumed and unwaived |
+| `rh status` | header, phase rail, per-phase progress, side-project progress; warns while a `project.inputs` entry is assumed and unwaived, or result provenance is broken |
 | `rh preflight` | reconcile the board phase, `STATUS.md`'s header and the artifacts: names the source that lies and the one to fix first. Run it at session start, before any question (artifacts > `STATUS.md` > board and logs) |
-| `rh verify [--strict]` | pair every manuscript claim with the `evidence:` file it cites and check its numbers against that file (rule 7); `--strict` also fails claims with no evidence line — the phase-8 gate |
-| `rh workflow` | display the agent-authored `.rh/workflow.mmd` as ASCII (`--tools`, `--example`, `--png`, `--svg`) |
+| `rh verify [--strict]` | pair every manuscript claim with the `evidence:` file it cites (plain, `//` Typst or `%` LaTeX comment), check its numbers against that file, and require a cited result to be registered, current and unchanged since it was produced (rule 7); reads `MANUSCRIPT.md`, `.typ` or `.tex` per `project.manuscript`; `--strict` also fails claims with no evidence line — the phase-8 gate |
+| `rh data add RESULT --script FILE [--from DATASHEET] [--note] [--task ID] [--replaces OLD --reason WHY]` | register a produced result with its script and datasheet(s), hashing all of them; `--replaces` archives the old run, removes it from `results/` and keeps its record as `superseded` with the reason |
+| `rh data check` / `rh data ls` | fail on an unregistered result, a changed result, a script or datasheet edited after the result, or a missing file; list the registry (`.rh/data.json`) |
+| `rh data drop RESULT --reason WHY` | retire a wrong result that has no successor: archived to `.rh/.bak/`, removed from `results/`, record kept as `superseded` with the reason |
+| `rh side add "<name>" [--purpose ...]` / `rh side ls\|show <name>\|set <name> active\|paused\|done\|dropped` | side projects tracked beside the main board: their tasks (`--side`) never move main progress, the phase rail or `rh preflight` |
+| `rh workflow` | display the agent-authored `.rh/workflow.mmd` as ASCII (`--tools`, `--png`, `--svg`) |
 | `rh resume` / `rh -r` | run the orchestrator **in this terminal** — command from `agents.commands.orchestrator` (wiring `.rh/agents/orchestrator.md` in as the system prompt), only `agents.skills` loaded; opens with the skill read and does not echo the prompt |
-| `rh spawn <role> [prompt]` | open another role agent (`literature`, `researcher`, `reviewer`, `critique`, `writer` or your own) with the command written in `.rh/env.json`; writes `.rh/briefs/<agent-name>.md`, launches with one line naming it, and records `state: open`; `--inline`, `--dry-run`, `--prompt-file`, `--split`, `--name` (uniqueness is automatic: `-2`, `-3` …) |
+| `rh spawn <role> [prompt]` | open another role agent (`literature`, `researcher`, `reviewer`, `critique`, `writer`, `graphiker` or your own) with the command written in `.rh/env.json`; writes `.rh/briefs/<agent-name>.md`, launches with one line naming it, and records `state: open`; `--inline`, `--dry-run`, `--prompt-file`, `--split`, `--name` (uniqueness is automatic: `-2`, `-3` …) |
 | `rh spawn terminal <cmd>` | open a plain shell terminal in a new pane (shell from `agents.shell`/`$SHELL`, layout from `agents.split`); `--dry-run`, `--split` |
 | `rh agent list` / `rh agent info <role>` / `rh agent write [role]` | the per-role files in `.rh/agents/` (the only role description — no role info is hardcoded in `rh`); `info` renders the file, `write` creates missing starter roles without overwriting an edited one |
 | `rh agent status` | per agent: `open \| done \| blocked \| failed \| closed`, its outcome, report path and age — read from `.rh/agents/<name>.json`, never from a pane |
@@ -168,7 +172,7 @@ one, and `rh spawn` resolves the pane command in this order:
 The templates live in `harnesses.json` inside the package, so correcting one is a
 config/package edit, not a code change. `rh doctor` reports a missing backend
 binary and whether the pane command will come from your template or the backend.
-Ready-made scripts and per-role prompt templates live in [`examples/`](examples/README.md).
+Ready-made scripts live in [`examples/`](examples/README.md).
 
 
 ---
@@ -189,7 +193,7 @@ State lives in plain files, not a database:
 <project>/
   .rh/                env.json, ENVIRONMENT.md, CHECKLIST.md, HANDOFF.md, agents/, logs, tasks
   src/                implementation
-  results/            every number + the script that produced it
+  results/            every number + the script that produced it, registered in .rh/data.json
   papers/             downloaded PDFs (papr/Zotero or by hand; kept, never deleted by rh)
   PROBLEM.md          purpose, goal, scope, success criteria, falsifier
   OUTPUT_LAYOUT.md    output skeleton + patterns from comparable papers
@@ -197,7 +201,8 @@ State lives in plain files, not a database:
   STATUS.md           truth
   LITERATURE.md       paper takes with DOI
   GAPS.md             implementation sourcing + upstream gaps
-  MANUSCRIPT.md       write-up
+  MANUSCRIPT.md       write-up (markdown; MANUSCRIPT.typ / .tex when project.manuscript
+                      says typst/latex — the Writer typesets and compiles it)
 ```
 
 `.rh/env.json` is the single config file — `rh env set` writes it, `rh env show`
@@ -209,7 +214,7 @@ reads it. `.rh/ENVIRONMENT.md` holds the phase-2 environment notes, and
 ## The skill (additive)
 
 `src/rh/skills/research-helper/SKILL.md` is the agent-facing half of the project.
-It defines the phases, roles, gates, templates, and the ask-before list. The CLI
+It defines the phases, roles, gates and the ask-before list. The CLI
 does not need it; the skill does not need to reimplement the CLI.
 
 ```bash
@@ -219,11 +224,16 @@ rh skill install
 What the skill adds:
 
 - **Roles** — Orchestrator (always the current runner), Literature, Researcher,
-  Reviewer, Critique, Writer, with a budget mapping for 1–4 parallel agents, and
-  `rh spawn <role>` to put one of them to work with the command from `env.json`.
+  Reviewer, Critique, Writer, and Graphiker (figures, plots, diagrams, illustrations),
+  with a budget mapping for 1–4 parallel agents, and `rh spawn <role>` to put one of
+  them to work with the command from `env.json`. Each role is a starter file
+  (`.rh/agents/<role>.md`) wired in as the agent's system prompt (`{agent_file}` /
+  `--append-system-prompt`); the files carry the completion clause, result provenance
+  (`rh data add`/`rh data check`), side projects (`rh side`) and the Graphiker's
+  "environment record only, never install" rule.
 - **Gates** — user approves the plan, critique veto, "no result without a file".
-- **Templates** — `.rh/ENVIRONMENT.md`, `STATUS.md`, `OUTPUT_LAYOUT.md`, `PLAN.md` steps, logs —
-  the same descriptions `rh info <FILE>` prints, so an agent can check before writing.
+- **Artifact contracts** — `rh info <FILE>` prints purpose, owner, sections, template and rules,
+  so the skill points there instead of keeping a second copy of every skeleton.
 - **Reading discipline** — one layout, a pattern tally, DOI anchors, no paraphrasing
   unread papers.
 
@@ -251,7 +261,7 @@ pyproject.toml
 src/rh/                 the CLI package
 src/rh/skills/          the bundled skill (package data)
 tests/                  pytest smoke tests
-examples/               agent-facing spawn scripts + role prompt templates
+examples/               agent-facing configure/spawn scripts
 docs/IDEA.md            original design notes
 ROADMAP.md              where this is going
 ```

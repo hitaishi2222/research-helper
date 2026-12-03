@@ -3,7 +3,8 @@
 One entry per Markdown file `rh` knows about: what it is for, who owns it, which
 phase creates it, the sections it must have, the template the skill prescribes,
 and the rules that bite when writing it. Agents call `rh info <FILE>` instead of
-guessing, so this table mirrors SKILL.md §1/§3/§8 — keep them in sync.
+guessing: this table is the single copy of each contract, and the skill points
+here (§8) rather than keeping a second skeleton.
 """
 from __future__ import annotations
 
@@ -23,9 +24,7 @@ ARTIFACTS: dict[str, dict] = {
         ],
         "template": "## Environment\n\n"
                     f"- rh {__version__} — the CLI that scaffolds this project\n"
-                    "- meep 1.29.0 — FDTD, 2D/3D (user-confirmed)\n"
-                    "- jax — not used; the user prefers numpy on this machine\n"
-                    "- custom solver \"foo\" 2.0 — user-named, not on PATH\n",
+                    "- <tool> <version> — <what it is for> (user-confirmed)\n",
         "rules": [
             "Never invent a version or a tool: the user names them (SKILL.md §2).",
             "A binary on PATH does not mean this project should use it — ask, do not probe.",
@@ -76,9 +75,9 @@ ARTIFACTS: dict[str, dict] = {
              "and why · page/section anchors"),
             "## Not obtained — paywalled papers the user could not supply",
         ],
-        "template": "## Smith 2023 — graphene thermal model\n\nDOI: 10.1234/abcd\n\n"
+        "template": "## <citation> — <short title>\n\nDOI: <doi or URL>\n\n"
                     "- relevance: <one paragraph>\n- take: <method/number/parameter>\n"
-                    "- reject: <what and why>\n- anchors: §3 p.5, Eq. 4\n",
+                    "- reject: <what and why>\n- anchors: <section/page/equation>\n",
         "rules": [
             "One DOI line per entry — a finding without its DOI cannot be cited (SKILL.md §3).",
             "Never paraphrase a paper you have not read; paywalled → ask the user for the PDF.",
@@ -99,16 +98,15 @@ ARTIFACTS: dict[str, dict] = {
             "## Per paper — table: DOI | copy/avoid | equations | figures | emphasis | never shows",
             "## Our layout — exactly ONE layout, one `### <n> <heading>` per section",
         ],
-        "template": "# Output layout — <manuscript | report | ...>\n\n"
+        "template": "# Output layout — <deliverable>\n\n"
                     "Target: <what the user asked> | Venue: <if named> | Length: <target>\n\n"
                     "## Patterns in comparable papers\n| pattern | papers | count | note |\n"
-                    "|---|---|---|---|\n| setup schematic as Fig 1 | A, B | 2 | labelled a–d |\n\n"
+                    "|---|---|---|---|\n| <pattern> | <DOIs> | <n> | <what it tells us> |\n\n"
                     "## Per paper\n| paper (DOI) | copy / avoid | equations | figures | emphasis | never shows |\n"
-                    "|---|---|---|---|---|---|\n| 10.1234/abcd | theory first | Eq. 1 in Methods | "
-                    "Fig 1 schematic | intuition then derivation | error bars |\n\n"
-                    "## Our layout\n### 1 <Section heading>\n- purpose: ...\n- topics: ...\n"
-                    "- equations: ...\n- figures/tables: Fig 1 <what> (axes/units) — data: <results/file>\n"
-                    "- evidence: <results/S05.csv | 10.1234/abcd §3>\n"
+                    "|---|---|---|---|---|---|\n| <DOI> | <take or avoid> | <form, placement> | "
+                    "<what, axes, units> | <how it explains> | <what it omits> |\n\n"
+                    "## Our layout\n### <section>\n- purpose: ...\n- topics: ...\n"
+                    "- equations: ...\n- figures/tables: ...\n- evidence: ...\n"
                     "- status: <have data | data missing → step>",
         "rules": [
             "Two layouts in the file is a defect — fold every note into the single layout.",
@@ -157,10 +155,10 @@ ARTIFACTS: dict[str, dict] = {
             "tooling — link .rh/ENVIRONMENT.md, never copy its versions",
             "agreement line — `agreed by <model> / <model> on <date>` (waived where the user plans)",
         ],
-        "template": "### S07 — <action>\nowner: researcher | deliverable: results/S07.csv\n"
-                    "verify: `uv run pytest tests/test_s07.py`\ndepends on: S05 | risk: <what could "
-                    "invalidate it> | kind: build | spike\ntimebox: 90m   # only for kind: spike\n"
-                    "- subtask one\n- [ ] subtask two",
+        "template": "### <id> — <action>\nowner: <role> | deliverable: <file>\n"
+                    "verify: <command or check>\ndepends on: <ids> | risk: <what could invalidate "
+                    "it> | kind: build | spike\ntimebox: <only for a spike>\n"
+                    "- <subtask>",
         "rules": [
             "Two planners on different models agree, then the user approves (gates.user_approves_plan).",
             "Every step needs a verification command or check — \"looks right\" is not one.",
@@ -195,12 +193,13 @@ ARTIFACTS: dict[str, dict] = {
             "so trimming never loses one",
             "history: the last 10 one-line step transitions, newest first",
         ],
-        "template": "# Status — <project name>\nphase: 6 IMPLEMENT | step: S07 | updated: <ISO>\n"
-                    "agents: orchestrator=<model>  researcher=<model>  (backend: tmux window 2)\n"
-                    "blockers: none\nopen questions for user: (numbered, answerable in one line)\n"
-                    "waivers:\n- rule 7: <why this claim ships without its results file>\n"
-                    "history:\n- <ISO> S07 done, tests green (24 passed), results/S07.csv\n"
-                    "- <ISO> S06 done, tests green (24 passed), results/S06.csv",
+        "template": "# Status — <project name>\n"
+                    "phase: <n NAME> | step: <id> | updated: <ISO>\n"
+                    "agents: <role>=<model>  (backend: <pane>)\n"
+                    "blockers: <none | what stops the work>\n"
+                    "open questions for user: <numbered, answerable in one line>\n"
+                    "waivers:\n- rule <n>: <why>\n"
+                    "history:\n- <ISO> <step> <what changed>",
         "rules": [
             "Update after every step and before every question to the user (rule 9).",
             "Current state, not a diary: keep this file small and trim history into `.rh/logs/`.",
@@ -236,18 +235,18 @@ ARTIFACTS: dict[str, dict] = {
     },
     "MANUSCRIPT.md": {
         "purpose": "The write-up: drafted from artifacts only, following the single layout in "
-                   "OUTPUT_LAYOUT.md, with an evidence line for every claim.",
-        "location": "MANUSCRIPT.md",
+                   "OUTPUT_LAYOUT.md and the target venue's own structure, with an evidence line "
+                   "for every claim. Authored in Markdown, Typst or LaTeX (project.manuscript).",
+        "location": "MANUSCRIPT.md (markdown), MANUSCRIPT.typ (typst) or MANUSCRIPT.tex (latex), "
+                    "at the project root or in .rh/ — `project.manuscript` picks the source",
         "owner": "Writer (Reviewer checks, Critique signs off)",
         "phase": "8 MANUSCRIPT",
         "sections": [
-            "the headings of the single layout in OUTPUT_LAYOUT.md, in that order",
-            "## Limitations — includes every waived rule",
-            "## Data availability — results/ files and the scripts that made them",
+            "the headings and order the single layout and the target venue require",
+            "the disclosures the venue requires (limitations, data availability, …)",
         ],
-        "template": "# <title>\n\n## 1 <Section heading from OUTPUT_LAYOUT.md>\n"
-                    "<the claim, with its numbers: 0.42>\n"
-                    "evidence: results/S05.csv, LITERATURE.md\n",
+        "template": "<follow the venue and the single layout in OUTPUT_LAYOUT.md; "
+                    "this file does not prescribe a house format>",
         "rules": [
             "No result without a file: an unsupported number does not exist (rule 7).",
             "Every claim block ends with its own `evidence: <path>[, <path>]` line — the results "
@@ -255,8 +254,20 @@ ARTIFACTS: dict[str, dict] = {
             "`rh verify` checks that each path exists and that every number in the claim appears "
             "in one of them; `rh verify --strict` is the phase-8 gate.",
             "Methods cite .rh/ENVIRONMENT.md versions; never re-type them.",
+            "Read the target before the first sentence: PROBLEM.md's purpose and "
+            "OUTPUT_LAYOUT.md's `Target:`/`Venue:` line decide what this is and for whom. The "
+            "Writer knows the venue's conventions; this file does not impose a structure.",
+            "The configured `project.manuscript` decides how it is typeset: markdown, Typst "
+            "(`MANUSCRIPT.typ`) or LaTeX (`MANUSCRIPT.tex`). The source must compile and ship "
+            "with its PDF; a document that does not build does not exist.",
+            "In a typeset source the evidence line is a comment: `// evidence: <file>` "
+            "(Typst) or `% evidence: <file>` (LaTeX). `rh verify` reads both, and the "
+            "preamble is not treated as a claim.",
             "Every borrowed implementation is attributed via GAPS.md.",
             "Missing evidence is a hard stop — delete the claim, never soften it.",
+            "Data availability names the results files that `rh data check` passes: each is "
+            "registered with its producing script and datasheet, neither was edited after the "
+            "result was produced, and a superseded run is not cited.",
         ],
         "consumers": "the user, phase 9 CLOSE",
     },
@@ -272,6 +283,9 @@ def resolve(name: str) -> str | None:
     stem = raw.lower().removeprefix(".rh/")
     if stem in lookup:
         return lookup[stem]
+    # the typeset sources share the MANUSCRIPT.md contract
+    if stem in ("manuscript.typ", "manuscript.tex"):
+        return "MANUSCRIPT.md"
     if not stem.endswith(".md"):
         stem = f"{stem}.md"
     return lookup.get(stem)

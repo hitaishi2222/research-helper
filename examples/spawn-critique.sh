@@ -15,14 +15,7 @@ if [ ! -f "$ROOT/.rh/env.json" ]; then
   exit 1
 fi
 
-PROMPT="$ROOT/.rh/tmp/critique-prompt.md"
-mkdir -p "$ROOT/.rh/tmp"
-sed -e "s|{{PHASE}}|$PHASE|g" \
-    -e "s|{{FOCUS}}|$FOCUS|g" \
-    -e "s|{{STATUS}}|$ROOT/.rh/STATUS.md|g" \
-    -e "s|{{RESULTS}}|$ROOT/results/|g" \
-  "$ROOT/examples/prompts/critique.md" > "$PROMPT"
-
-rh --root "$ROOT" spawn critique --prompt-file "$PROMPT"
+rh --root "$ROOT" spawn critique \
+  "Critique phase $PHASE: $FOCUS. Number every blocking question; each answer needs evidence."
 
 echo "→ answers land in STATUS.md; zero open blocking questions closes phase 7"

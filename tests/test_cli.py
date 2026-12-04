@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from rh import agents, artifacts, checklist, cli, config, paths, spawn, tasks, workflow
+from rh import agents, artifacts, checklist, cli, config, notify, paths, spawn, tasks, workflow
 from rh import agentstate
 from rh import __version__
 
@@ -312,6 +312,56 @@ def test_workflow_builtin_text_view(tmp_path, capsys):
     finally:
         workflow.ascii_tools = monkey
     assert art and tool == "built-in"
+
+
+def test_workflow_prefers_drawio_and_exports_png(tmp_path, capsys, monkeypatch):
+    root = str(tmp_path)
+    run(["--root", str(tmp_path), "init"])
+    (tmp_path / ".rh" / "workflow.drawio").write_text("<mxfile/>\n")
+    (tmp_path / ".rh" / "workflow.mmd").write_text("flowchart TD\n    S01[probe]\n")
+
+    def fake_export(root_path, src, *, fmt="png", out_name="workflow"):
+        out = Path(root_path) / ".rh" / f"{out_name}.{fmt}"
+        out.write_bytes(b"png")
+        return out, "exported with drawio"
+
+    monkeypatch.setattr(workflow, "drawio_bin", lambda: "/usr/bin/drawio")
+    monkeypatch.setattr(workflow, "export_drawio", fake_export)
+    capsys.readouterr()
+    assert run(["--root", root, "workflow", "--json"]) == 0
+    data = payload(capsys.readouterr().out, "{")
+    assert data["has_workflow"] is True
+    assert data["source"] == "drawio"
+    assert data["workflow_file"].endswith(".rh/workflow.drawio")
+    assert data["rendered"].endswith(".rh/workflow.png")
+    assert data["render_message"] == "exported with drawio"
+    # the stale check sees the png is newer than the source
+    assert run(["--root", root, "workflow"]) == 0
+    out = capsys.readouterr().out
+    assert "workflow.drawio" in out and ".rh/workflow.png" in out
+    assert "Also .rh/workflow.mmd" in out  # the mermaid view survives the migration
+
+
+def test_workflow_drawio_without_the_cli_is_honest(tmp_path, capsys, monkeypatch):
+    root = str(tmp_path)
+    run(["--root", str(tmp_path), "init"])
+    (tmp_path / ".rh" / "workflow.drawio").write_text("<mxfile/>\n")
+    monkeypatch.setattr(workflow, "drawio_bin", lambda: None)
+    capsys.readouterr()
+    assert run(["--root", root, "workflow", "--json"]) == 0
+    data = payload(capsys.readouterr().out, "{")
+    assert data["rendered"] is None
+    assert "not installed" in data["render_message"]
+    assert data["source"] == "drawio"
+
+
+def test_workflow_source_is_drawio_then_mermaid(tmp_path):
+    run(["--root", str(tmp_path), "init"])
+    assert workflow.source(tmp_path) == (None, "")
+    (tmp_path / ".rh" / "workflow.mmd").write_text("flowchart TD\n")
+    assert workflow.source(tmp_path)[1] == "mermaid"
+    (tmp_path / ".rh" / "workflow.drawio").write_text("<mxfile/>\n")
+    assert workflow.source(tmp_path)[1] == "drawio"
 
 
 def test_status_shows_one_progress_bar(tmp_path, capsys):
@@ -1211,6 +1261,106 @@ def test_agent_done_closed_needs_no_report(tmp_path, capsys):
     assert "no agent named" in capsys.readouterr().err
 
 
+def test_agent_done_pushes_one_line_to_the_orchestrator(tmp_path, capsys):
+    """`rh agent done` writes the state file AND notifies the recorded pane."""
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    run(["--root", root, "env", "set", "project.name=Optics Lab",
+         "agents.commands.researcher=pi --model {model} {prompt}",
+         "agents.spawn=true {command}",
+         "agents.notify=printf %s {message} > {root}/note.txt"])
+    run(["--root", root, "spawn", "researcher", "go"])
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    (tmp_path / ".rh" / "reports" / f"{name}.md").write_text("done\n")
+    (tmp_path / ".rh" / "orchestrator.json").write_text(
+        json.dumps({"backend": "herdr", "pane": "w1:p2", "session": ""})
+    )
+    capsys.readouterr()
+    assert run(["--root", root, "agent", "done", name, "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["state"] == "done"
+    assert data["notify"]["sent"] is True and data["notify"]["via"] == "agents.notify"
+    note = (tmp_path / "note.txt").read_text()
+    assert name in note and "ok" in note and f".rh/reports/{name}.md" in note
+
+
+def test_agent_done_skips_the_push_when_the_orchestrator_is_the_caller(
+    tmp_path, capsys, monkeypatch
+):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    run(["--root", root, "env", "set", "agents.commands.researcher=pi --model {model} {prompt}",
+         "agents.spawn=true {command}",
+         "agents.notify=printf %s {message} > {root}/note.txt"])
+    run(["--root", root, "spawn", "researcher", "go"])
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    (tmp_path / ".rh" / "reports" / f"{name}.md").write_text("done\n")
+    (tmp_path / ".rh" / "orchestrator.json").write_text(
+        json.dumps({"backend": "tuios", "pane": "pane-7", "session": "s"})
+    )
+    monkeypatch.delenv("HERDR_PANE_ID", raising=False)
+    monkeypatch.setenv("TUIOS_PANE_ID", "pane-7")  # the orchestrator itself called close
+    capsys.readouterr()
+    assert run(["--root", root, "agent", "done", name, "--outcome", "closed"]) == 0
+    assert not (tmp_path / "note.txt").exists()
+    assert "Orchestrator is the caller" in capsys.readouterr().out
+
+
+def test_detached_agent_pushes_despite_the_inherited_pane(tmp_path, capsys, monkeypatch):
+    """A background agent inherits the Orchestrator's pane env; RH_AGENT says it is not the caller."""
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    run(["--root", root, "env", "set", "agents.commands.researcher=pi --model {model} {prompt}",
+         "agents.spawn=true {command}",
+         "agents.notify=printf %s {message} > {root}/note.txt"])
+    run(["--root", root, "spawn", "researcher", "go"])
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    (tmp_path / ".rh" / "reports" / f"{name}.md").write_text("done\n")
+    (tmp_path / ".rh" / "orchestrator.json").write_text(
+        json.dumps({"backend": "tuios", "pane": "pane-7", "session": "s"})
+    )
+    monkeypatch.delenv("HERDR_PANE_ID", raising=False)
+    monkeypatch.setenv("TUIOS_PANE_ID", "pane-7")  # inherited, same as the orchestrator
+    monkeypatch.setenv("RH_AGENT", name)           # but this process is the agent
+    capsys.readouterr()
+    assert run(["--root", root, "agent", "done", name, "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["notify"]["sent"] is True
+    assert (tmp_path / "note.txt").exists()
+
+
+def test_agent_done_refuses_a_notify_template_with_a_typo(tmp_path, capsys):
+    """An unknown placeholder is a typo, not something to type into the pane."""
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    run(["--root", root, "env", "set", "agents.commands.researcher=pi --model {model} {prompt}",
+         "agents.spawn=true {command}",
+         "agents.notify=printf %s {nope} > {root}/note.txt"])
+    run(["--root", root, "spawn", "researcher", "go"])
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    (tmp_path / ".rh" / "reports" / f"{name}.md").write_text("done\n")
+    (tmp_path / ".rh" / "orchestrator.json").write_text(
+        json.dumps({"backend": "herdr", "pane": "w1:p2", "session": ""})
+    )
+    capsys.readouterr()
+    assert run(["--root", root, "agent", "done", name, "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["notify"]["sent"] is False
+    assert "unknown placeholder" in data["notify"]["detail"]
+    assert not (tmp_path / "note.txt").exists()
+
+
+def test_resume_records_the_backend_pane(tmp_path, monkeypatch):
+    (tmp_path / ".rh").mkdir()
+    monkeypatch.setenv("HERDR_PANE_ID", "w1:p2")
+    monkeypatch.setenv("HERDR_SESSION", "lab")
+    addr = notify.record(tmp_path)
+    assert addr["backend"] == "herdr" and addr["pane"] == "w1:p2"
+    assert notify.load(tmp_path)["session"] == "lab"
+    notify.clear(tmp_path)
+    assert notify.load(tmp_path) is None
+
+
 def test_agent_wait_returns_when_the_marker_lands(tmp_path, capsys):
     import threading
     root = str(tmp_path)
@@ -1687,7 +1837,8 @@ def test_init_creates_role_files_and_orchestrator_checklist(tmp_path, capsys):
     assert "## Setup tasks" in body
     assert ".rh/ENVIRONMENT.md" in body           # ask the user for the environment
     assert "agents.commands" in body              # wire the launch commands
-    assert "workflow.mmd" in body                 # author it after the plan
+    assert "workflow.drawio" in body               # author it after the plan
+    assert ".rh/workflow.mmd" in body               # the fallback source
     assert "[ ]" in body                          # pending work is visible
 
 
@@ -2238,7 +2389,7 @@ def test_subtasks_are_indented_under_their_task(tmp_path, capsys):
 
 
 def test_starter_role_files_carry_data_and_side_rules():
-    """The role file is the append-system-prompt contract, so 0.2.3 lands there too."""
+    """The role file is the append-system-prompt contract, so the latest contract lands there too."""
     orch = agents.default_content("orchestrator")
     assert "rh data check" in orch and "rh side add" in orch
     assert "Graphiker" in orch and "never an overwrite" in orch

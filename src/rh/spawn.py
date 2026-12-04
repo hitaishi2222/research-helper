@@ -457,6 +457,9 @@ def _start(root: Path, role: str, plan: dict, preview: dict) -> dict:
         return preview
     log_path = Path(preview["log"])
     log_path.parent.mkdir(parents=True, exist_ok=True)
+    # A detached agent inherits THIS pane's env, Orchestrator pane id included.
+    # RH_AGENT says the caller is an agent, so `rh agent done` still pushes back.
+    child_env = {**os.environ, "RH_AGENT": str(plan.get("agent_name") or role)}
     with log_path.open("wb") as fh:
         proc = subprocess.Popen(
             plan["argv"],
@@ -464,6 +467,7 @@ def _start(root: Path, role: str, plan: dict, preview: dict) -> dict:
             stdin=subprocess.DEVNULL,
             stdout=fh,
             stderr=subprocess.STDOUT,
+            env=child_env,
             start_new_session=True,
         )
     preview["pid"] = proc.pid

@@ -4,6 +4,42 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 [Keep a Changelog](https://keepachangelog.com/1.1.0/); this project uses
 [semantic versioning](https://semver.org/).
 
+## [0.2.4] — 2026-12-04
+
+A finished agent now reaches the Orchestrator without anyone reading a spinner, and
+the workflow diagram becomes an editable drawio image with a PNG in `.rh/`. From
+`ISSUES.md`.
+
+### Added
+
+- **`rh agent done` pushes the completion into the Orchestrator's pane.** The state
+  file stays the signal of record; when `rh resume` recorded a backend pane, the
+  close also sends one line — `<agent> reported <outcome>: <report>.` — through the
+  backend's own primitive. `rh resume` writes `.rh/orchestrator.json` from
+  `HERDR_PANE_ID`, `TUIOS_PANE_ID` or `TMUX_PANE` (plus the session where the
+  backend needs one); a failed exec removes it again, so a shell is never mistaken
+  for an agent.
+- **`agents.notify`** chooses the send command, data-first like `agents.spawn`:
+  blank uses the backend entry in `harnesses.json` — `tmux send-keys -t <pane>
+  '<line>' Enter`, `tuios send-agent-message -s <session> -w <pane> '<line>'` (mail
+  in the inbox, nothing typed), `herdr agent prompt <pane> '<line>'`. The tmux form
+  refuses a pane whose `pane_current_command` is a shell; a missing address, a
+  missing session or a failed send is reported and never fails the close. When the
+  Orchestrator itself runs the close, no push is made.
+- **`.rh/workflow.drawio` is the preferred workflow source.** `rh workflow` exports
+  it to `.rh/workflow.png` with the draw.io CLI (`--svg` for SVG), re-exporting only
+  when the source is newer; `--tools` lists drawio alongside the mermaid renderers.
+  `.rh/workflow.mmd` remains the fallback and still gets the ASCII view, and a
+  project mid-migration shows both. The CLI still never creates or edits the source.
+- **Role files and the checklist pick the drawio path first** — the Orchestrator and
+  Graphiker author `.rh/workflow.drawio` with the drawio-design skill when
+  `rh workflow --tools` shows drawio, and fall back to `.rh/workflow.mmd` otherwise.
+
+### Changed
+
+- `rh resume` prints where completion pushes will go (or that only `rh agent status`
+  will carry them), so the completion contract is visible before the work starts.
+
 ## [0.2.3] — 2026-11-19
 
 Figures get their own role, data gets provenance, and side work stops touching the

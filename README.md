@@ -107,13 +107,13 @@ A tool on `PATH` does not mean this project should use it.
 | `rh data check` / `rh data ls` | fail on an unregistered result, a changed result, a script or datasheet edited after the result, or a missing file; list the registry (`.rh/data.json`) |
 | `rh data drop RESULT --reason WHY` | retire a wrong result that has no successor: archived to `.rh/.bak/`, removed from `results/`, record kept as `superseded` with the reason |
 | `rh side add "<name>" [--purpose ...]` / `rh side ls\|show <name>\|set <name> active\|paused\|done\|dropped` | side projects tracked beside the main board: their tasks (`--side`) never move main progress, the phase rail or `rh preflight` |
-| `rh workflow` | display the agent-authored `.rh/workflow.mmd` as ASCII (`--tools`, `--png`, `--svg`) |
+| `rh workflow` | display the agent-authored diagram: `.rh/workflow.drawio` (exported to `.rh/workflow.png`) or `.rh/workflow.mmd` as ASCII (`--tools`, `--png`, `--svg`) |
 | `rh resume` / `rh -r` | run the orchestrator **in this terminal** — command from `agents.commands.orchestrator` (wiring `.rh/agents/orchestrator.md` in as the system prompt), only `agents.skills` loaded; opens with the skill read and does not echo the prompt |
 | `rh spawn <role> [prompt]` | open another role agent (`literature`, `researcher`, `reviewer`, `critique`, `writer`, `graphiker` or your own) with the command written in `.rh/env.json`; writes `.rh/briefs/<agent-name>.md`, launches with one line naming it, and records `state: open`; `--inline`, `--dry-run`, `--prompt-file`, `--split`, `--name` (uniqueness is automatic: `-2`, `-3` …) |
 | `rh spawn terminal <cmd>` | open a plain shell terminal in a new pane (shell from `agents.shell`/`$SHELL`, layout from `agents.split`); `--dry-run`, `--split` |
 | `rh agent list` / `rh agent info <role>` / `rh agent write [role]` | the per-role files in `.rh/agents/` (the only role description — no role info is hardcoded in `rh`); `info` renders the file, `write` creates missing starter roles without overwriting an edited one |
 | `rh agent status` | per agent: `open \| done \| blocked \| failed \| closed`, its outcome, report path and age — read from `.rh/agents/<name>.json`, never from a pane |
-| `rh agent done <name> [--report PATH] [--outcome ok\|blocked\|failed\|closed]` | record completion; refuses an empty or missing report, `closed` is the rule-13 close. This is the notification the Orchestrator reads |
+| `rh agent done <name> [--report PATH] [--outcome ok\|blocked\|failed\|closed]` | record completion; refuses an empty or missing report, `closed` is the rule-13 close; pushes one line into the Orchestrator's pane when `rh resume` recorded it |
 | `rh agent wait [--name] [--timeout SECONDS]` | block until that agent, or every open agent, reports; exits non-zero on timeout, naming who is still open |
 | `rh handoff` / `rh handoff --clear` | show the handoff the Orchestrator wrote for the next session (`.rh/HANDOFF.md`), or empty it after reading; empty at `rh init`, never generated from `STATUS.md`/`PLAN.md` |
 | `rh info [FILE]` | what that artifact is for: owner, phase, sections, template, rules (`--json`, `--template`) |
@@ -150,10 +150,18 @@ is not being honoured instead of guessing a flag.
 an open agent already holds it, so two agents of one role never share a pane, a brief
 or a report. `rh spawn` writes the whole prompt to `.rh/briefs/<agent_name>.md` and
 launches with one line (``Read .rh/briefs/<agent_name>.md and execute it.``); the agent
-writes `.rh/reports/<agent_name>.md` and finishes with `rh agent done <agent_name>`, so
-you learn the outcome from a file (`rh agent status`, `rh agent wait`) instead of a
-spinner. `{project}` and `{role}` are still there if you want to build names yourself
-— but a hand-built name collides on the second agent, and `rh` warns about it.
+writes `.rh/reports/<agent_name>.md` and finishes with `rh agent done <agent_name>`.
+
+The state file (`.rh/agents/<name>.json`) is the signal of record — `rh agent status`
+and `rh agent wait` read it. When `rh resume` ran inside a backend pane it records that
+address in `.rh/orchestrator.json`, and `rh agent done` also **pushes one line into the
+Orchestrator's pane** through the backend's own primitive: `tmux send-keys`, `tuios
+send-agent-message` (mail, nothing typed), or `herdr agent prompt`. The push command is
+`agents.notify` in `.rh/env.json`, defaulting to the backend entry in `harnesses.json`;
+with no recorded pane, or a failed send, the state file is still the truth. A shell in
+the recorded tmux pane is refused rather than typed into. `{project}` and `{role}` are
+still there if you want to build names yourself — but a hand-built name collides on the
+second agent, and `rh` warns about it.
 
 **Pane backends are data, not flags you have to know.** `agents.backend` picks
 one, and `rh spawn` resolves the pane command in this order:
@@ -166,6 +174,12 @@ one, and `rh spawn` resolves the pane command in this order:
 | `tmux` | `tmux new-window -n {agent_name} -c {root} {command}` (needs a running tmux server, i.e. call it from inside tmux) |
 | `tuios` | `tuios new-window -s "$TUIOS_SESSION" {agent_name} --cwd {root} --no-focus --keep-open -- {command}` (inside a tuios pane; elsewhere replace `$TUIOS_SESSION` with `tuios ls`'s name) |
 | `herdr` | `herdr pane split --json` then `herdr pane run <new pane> {command}` — herdr has no create-pane-with-command call, so the shipped line decodes the split's pane id with `python3`; edit it if your herdr differs |
+
+`rh resume` also records the pane it runs in (`.rh/orchestrator.json`), and
+`rh agent done` pushes its one-line completion through the backend's `notify`
+command: `tmux send-keys`, `tuios send-agent-message` (mail in the inbox, nothing
+typed), or `herdr agent prompt`. Override it with `agents.notify` when a backend
+needs a different call; with no recorded pane the state file is still the signal.
 
 3. otherwise a detached process whose output goes to `.rh/logs/`.
 

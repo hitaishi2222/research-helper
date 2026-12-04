@@ -1,9 +1,10 @@
-"""Workflow diagram — the agent-authored `.rh/workflow.mmd`, rendered.
+"""Workflow diagram — the agent-authored `.rh/workflow.drawio` (preferred) or
+`.rh/workflow.mmd`, rendered.
 
 The file belongs to the agent (Orchestrator, Researcher or Graphiker); this module
 only reads and renders it — ASCII when a renderer is installed, a built-in text
-view otherwise. It never creates or overwrites the diagram, so the project's own
-graph stays its own.
+view otherwise, and a PNG export of the drawio source. It never creates or
+overwrites the diagram, so the project's own graph stays its own.
 """
 from __future__ import annotations
 
@@ -13,6 +14,9 @@ import subprocess
 from pathlib import Path
 
 from . import ui
+
+# draw.io CLI (`drawio` / `draw.io`): the native, editable source.
+DRAWIO_BINS = ("drawio", "draw.io")
 
 ASCII_TOOLS: dict[str, dict] = {
     "bm": {"bins": ("bm", "beautiful-mermaid"), "argv": ["{bin}", "ascii", "{file}"]},
@@ -56,6 +60,45 @@ def find_bin(names) -> str | None:
         if found:
             return found
     return None
+
+
+def drawio_bin() -> str | None:
+    """The draw.io CLI, or None when it is not installed."""
+    return find_bin(DRAWIO_BINS)
+
+
+def source(root: Path) -> tuple[Path | None, str]:
+    """The diagram source that exists: drawio first, then mermaid."""
+    from . import paths
+    rh = paths.rh_dir(root)
+    for name, kind in (("workflow.drawio", "drawio"), ("workflow.mmd", "mermaid")):
+        f = rh / name
+        if f.is_file() and f.stat().st_size > 0:
+            return f, kind
+    return None, ""
+
+
+def export_drawio(
+    root: Path, src: Path, *, fmt: str = "png", out_name: str = "workflow"
+) -> tuple[Path | None, str]:
+    """Export the drawio source to `.rh/<out_name>.<fmt>`; the CLI never edits the source."""
+    from . import paths
+    binary = drawio_bin()
+    if not binary:
+        return None, "draw.io CLI not installed (drawio) — install it or keep the .mmd source"
+    out = paths.rh_dir(root) / f"{out_name}.{fmt}"
+    out.unlink(missing_ok=True)
+    argv = [binary, "--export", "--format", fmt, "--output", str(out), str(src)]
+    try:
+        proc = subprocess.run(
+            argv, capture_output=True, text=True, timeout=180, check=False
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return None, f"drawio: {exc}"
+    if proc.returncode == 0 and out.exists() and out.stat().st_size > 0:
+        return out, "exported with drawio"
+    detail = (proc.stderr or proc.stdout or "no output").strip()[:200]
+    return None, f"drawio: {detail}"
 
 
 def ascii_tools() -> list[str]:

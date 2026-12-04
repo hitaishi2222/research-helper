@@ -223,16 +223,21 @@ def _setup_items(root: Path, env: dict, current: int) -> list[dict]:
     })
 
     # 7. workflow diagram — authored after the plan exists
-    wf = paths.rh_dir(root) / "workflow.mmd"
+    wf = paths.rh_dir(root) / "workflow.drawio"
+    if not (wf.exists() and wf.stat().st_size > 0):
+        wf = paths.rh_dir(root) / "workflow.mmd"
     if wf.exists() and wf.stat().st_size > 0:
         wf_status, wf_detail = "ok", ""
     elif current < 4:
         wf_status, wf_detail = "later", "write it after PLAN.md is approved (phase 4)"
     else:
-        wf_status, wf_detail = "pending", "author .rh/workflow.mmd (PLAN.md step DAG, in the syntax `rh workflow --tools` lists)"
+        wf_status, wf_detail = "pending", (
+            "author .rh/workflow.drawio with the drawio-design skill when `rh workflow --tools` "
+            "shows drawio, else .rh/workflow.mmd (PLAN.md step DAG)"
+        )
     items.append({
         "id": "setup-workflow",
-        "label": "Author `.rh/workflow.mmd` once the plan is approved",
+        "label": "Author `.rh/workflow.drawio` (or `.rh/workflow.mmd`) once the plan is approved",
         "status": wf_status,
         "ref": "§10.1",
         "detail": wf_detail,

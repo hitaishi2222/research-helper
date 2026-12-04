@@ -47,6 +47,7 @@ from rich.markdown import Markdown
 from rich.prompt import Prompt
 
 from . import __version__, config, paths, ui, workflow
+from . import notify as notify_mod
 from . import add as add_mod
 from . import agents as agents_mod
 from . import agentstate as agentstate_mod
@@ -1549,15 +1550,36 @@ def cmd_status(args, root: Path):
 def cmd_workflow(args, root: Path):
     """View the PROJECT's workflow diagram — agent-authored, CLI-rendered.
 
-    The Orchestrator, Researcher or Graphiker authors .rh/workflow.mmd (the PLAN
-    step DAG, adapted to the renderers available: `rh workflow --tools` lists
-    them). rh only ever *displays* it: ASCII in the terminal when the file
-    exists, nothing invented when it doesn't.
+    Prefers `.rh/workflow.drawio` (native and editable; `rh workflow` exports it to
+    `.rh/workflow.png` with the draw.io CLI) and falls back to `.rh/workflow.mmd`.
+    rh only ever *displays* the diagram: nothing is invented when neither exists.
     """
     store = tasks_mod.TaskStore(root)
     current = store.current_phase()
     gate = config.phase_gate(root)
-    src_file = paths.rh_dir(root) / "workflow.mmd"
+    rh = paths.rh_dir(root)
+    src_file, kind = workflow.source(root)
+    fmt = "svg" if args.svg else "png"
+    drawio_ready = workflow.drawio_bin() is not None
+    mmd = rh / "workflow.mmd"
+
+    def export(force: bool = False) -> tuple[Path | None, str]:
+        """Export the drawio source, unless the image is newer than the source."""
+        out = rh / f"workflow.{fmt}"
+        fresh = (
+            out.exists()
+            and src_file is not None
+            and out.stat().st_mtime >= src_file.stat().st_mtime
+        )
+        if fresh and not force:
+            return out, "up to date"
+        return workflow.export_drawio(root, src_file, fmt=fmt, out_name="workflow")
+
+    def show_mermaid(src: str) -> tuple[str | None, str | None]:
+        art, tool = (None, None)
+        if not args.no_render:
+            art, tool = workflow.render_ascii(root, src)
+        return art, tool
 
     # --json: machine contract — no UI chrome, only the object
     if getattr(args, "json", False):
@@ -1566,39 +1588,44 @@ def cmd_workflow(args, root: Path):
                 {
                     "ascii_tools": workflow.ascii_tools(),
                     "diagram_tools": workflow.diagram_tools(),
+                    "drawio": bool(drawio_ready),
                 }
             )
             return 0
-        if not src_file.exists():
-            ui.json_out(
-                {
-                    "has_workflow": False,
-                    "workflow_file": str(src_file),
-                    "ascii_tools": workflow.ascii_tools(),
-                    "diagram_tools": workflow.diagram_tools(),
-                }
-            )
+        data = {
+            "has_workflow": src_file is not None,
+            "workflow_file": str(src_file or rh / "workflow.drawio"),
+            "source": kind,
+            "drawio_tool": drawio_ready,
+            "ascii_tools": workflow.ascii_tools(),
+            "diagram_tools": workflow.diagram_tools(),
+        }
+        if src_file is None:
+            ui.json_out(data)
             return 0
-        src = src_file.read_text(encoding="utf-8")
-        art, tool = (None, None)
-        if not args.no_render:
-            art, tool = workflow.render_ascii(root, src)
+        data["current_phase"] = current
+        data["gate"] = gate
         rendered = None
-        fmt = "png" if args.png else "svg"
-        if (args.png or args.svg) and workflow.diagram_tools():
-            img, _ = workflow.render_image(root, src, fmt=fmt, out_name="workflow")
-            rendered = str(img) if img else None
-        ui.json_out(
-            {
-                "has_workflow": True,
-                "workflow_file": str(src_file),
-                "current_phase": current,
-                "gate": gate,
-                "ascii_tool": tool,
-                "ascii_ok": art is not None,
-                "rendered": rendered,
-            }
-        )
+        render_message = ""
+        if kind == "drawio":
+            if args.no_render:
+                render_message = "not exported (--no-render)"
+            else:
+                img, render_message = export(force=bool(args.png or args.svg))
+                rendered = str(img) if img else None
+            data.update(
+                {"rendered": rendered, "render_message": render_message,
+                 "ascii_ok": False, "ascii_tool": None}
+            )
+        else:
+            art, tool = show_mermaid(src_file.read_text(encoding="utf-8"))
+            if (args.png or args.svg) and workflow.diagram_tools():
+                img, _ = workflow.render_image(root, src_file.read_text(encoding="utf-8"),
+                                               fmt=fmt, out_name="workflow")
+                rendered = str(img) if img else None
+            data.update({"rendered": rendered, "ascii_ok": art is not None,
+                         "ascii_tool": tool})
+        ui.json_out(data)
         return 0
 
     # pure-output modes first: everything below adds UI chrome around them
@@ -1609,7 +1636,11 @@ def cmd_workflow(args, root: Path):
                 "rh workflow: external tools are optional — the built-in text view always works",
             )
         )
-        rows = [["built-in text", "always", "compact node/edge view from the .mmd"]]
+        rows = [
+            ["drawio (draw.io png/svg)", "✓ installed" if drawio_ready else "—",
+             " | ".join(workflow.DRAWIO_BINS) + " — exports .rh/workflow.drawio to .rh/workflow.png"],
+            ["built-in text", "always", "compact node/edge view from the .mmd"],
+        ]
         for tool, spec in workflow.ASCII_TOOLS.items():
             rows.append(
                 [
@@ -1633,26 +1664,56 @@ def cmd_workflow(args, root: Path):
     print(ui.phase_rail(current, done=gate["done"]))
     print()
 
-    if not src_file.exists():
+    if src_file is None:
         print(ui.colorize("⏳ workflow diagram: still pending.", ui.YELLOW))
         print(
             ui.colorize(
-                "  The Orchestrator or Researcher authors .rh/workflow.mmd (the PLAN.md step DAG,",
+                "  Author .rh/workflow.drawio with the drawio-design skill when `rh workflow --tools`",
                 ui.DIM,
             )
         )
         print(
             ui.colorize(
-                "  adapted to the installed renderers) — rh only displays it, it never creates it.",
+                "  shows drawio, else .rh/workflow.mmd (the PLAN.md step DAG). rh only displays",
                 ui.DIM,
             )
         )
+        print(ui.colorize("  it and exports the PNG; it never creates or overwrites the source.", ui.DIM))
         return 0
-    src = src_file.read_text(encoding="utf-8")
 
-    art, tool = (None, None)
-    if not args.no_render:
-        art, tool = workflow.render_ascii(root, src)
+    if kind == "drawio":
+        print(f"{ui.colorize('Diagram', ui.BOLD)} .rh/workflow.drawio")
+        if args.no_render:
+            print(ui.colorize("  not exported (--no-render)", ui.DIM))
+        elif not drawio_ready:
+            print(
+                ui.colorize(
+                    "⚠ draw.io CLI not installed — install `drawio` to export the PNG; "
+                    "the source is still the diagram",
+                    ui.YELLOW,
+                )
+            )
+        else:
+            img, msg = export(force=bool(args.png or args.svg))
+            if img:
+                print(ui.colorize(f"  ✓ {msg}: {img}", ui.GREEN))
+            else:
+                print(ui.colorize(f"  ⚠ {msg}", ui.YELLOW))
+        # The mermaid file is still read when it exists, so a project mid-migration
+        # keeps its terminal view until the drawio source is complete.
+        if mmd.is_file() and mmd.stat().st_size > 0:
+            art, tool = show_mermaid(mmd.read_text(encoding="utf-8"))
+            if art:
+                print()
+                print(
+                    f"{ui.colorize('Also .rh/workflow.mmd', ui.BOLD)} "
+                    f"{ui.colorize(f'(via {tool})', ui.DIM)}"
+                )
+                print(art)
+        return 0
+
+    src = src_file.read_text(encoding="utf-8")
+    art, tool = show_mermaid(src)
     if art:
         print(
             f"{ui.colorize('Diagram', ui.BOLD)} {ui.colorize(f'(via {tool})', ui.DIM)}"
@@ -1685,7 +1746,6 @@ def cmd_workflow(args, root: Path):
                 print(f"  · {line}")
             for line in workflow.ASCII_NO_INSTALL.values():
                 print(f"  · {line}")
-    fmt = "png" if args.png else "svg"
     if (args.png or args.svg) and workflow.diagram_tools():
         img, msg = workflow.render_image(root, src, fmt=fmt, out_name="workflow")
         if img:
@@ -1823,7 +1883,8 @@ def cmd_describe(args, root: Path):
             ".rh/tasks.json": "machine-readable board (idle|working|complete; side tasks carry `side`)",
             ".rh/data.json": "result → script + datasheet(s), hashes of all three (`rh data check`)",
             ".rh/sides.json": "side projects tracked beside the main board (`rh side`)",
-            ".rh/workflow.mmd": "agent-authored workflow diagram (rh workflow displays it)",
+            ".rh/workflow.drawio": "agent-authored workflow diagram, exported to .rh/workflow.png (rh workflow)",
+            ".rh/workflow.mmd": "agent-authored mermaid fallback for the workflow diagram",
             "src/": "implementation",
             "results/": "produced numbers + generating script, registered with `rh data add`",
             "papers/": "downloaded PDFs — keep them, never deleted by rh",
@@ -2053,7 +2114,25 @@ def cmd_resume(args, root: Path):
             ui.DIM,
         )
     )
+    # Remember this pane so `rh agent done` can push one line back to it. Only
+    # now, with a valid argv: a failed exec means the pane is a shell, not an agent.
+    addr = notify_mod.record(root)
+    if addr:
+        print(
+            ui.colorize(
+                f"  completion pushes go to {addr['backend']} pane {addr['pane']}",
+                ui.DIM,
+            )
+        )
+    else:
+        print(
+            ui.colorize(
+                "  no backend pane here — finished agents land in `rh agent status` only",
+                ui.DIM,
+            )
+        )
     _started, detail = spawn_mod.exec_argv(root, plan["argv"])
+    notify_mod.clear(root)  # exec could not start; the address is a lie now
     # exec replaces this process; reaching here means it could not start
     print(ui.colorize(f"✗ {detail}", ui.RED), file=sys.stderr)
     print(ui.colorize(f"  prompt ready at {prompt_file}", ui.DIM), file=sys.stderr)
@@ -2358,8 +2437,11 @@ def cmd_agent_done(args, root: Path):
     except ValueError as exc:
         print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
         return 1
+    # Push: one line into the Orchestrator's pane when `rh resume` recorded one.
+    # The state file is still the truth; a failed push never fails the close.
+    note = notify_mod.send(root, config.load_env(root), rec)
     if getattr(args, "json", False):
-        ui.json_out(rec)
+        ui.json_out({**rec, "notify": note})
         return 0
     print(
         ui.colorize(
@@ -2367,6 +2449,20 @@ def cmd_agent_done(args, root: Path):
             ui.GREEN if rec["state"] != "closed" else ui.DIM,
         )
     )
+    if note["sent"]:
+        print(
+            ui.colorize(
+                f"  ✓ Orchestrator notified via {note['via']}", ui.GREEN
+            )
+        )
+    else:
+        print(
+            ui.colorize(
+                f"  no push: {note['detail']} — `rh agent status` / the report still "
+                "carry the outcome",
+                ui.DIM,
+            )
+        )
     return 0
 
 
@@ -2374,9 +2470,9 @@ def cmd_agent_done(args, root: Path):
 def cmd_agent_wait(args, root: Path):
     """`rh agent wait [--name] [--timeout]` — block until open agents report.
 
-    Pull-based on purpose: an agent cannot type into the Orchestrator's pane, so
-    the Orchestrator reads the marker instead of a spinner. `--timeout 0` waits
-    without a limit.
+    The pull half of the completion contract: a push needs a recorded
+    Orchestrator pane, so the marker is always the signal of record and this
+    waits on it instead of a spinner. `--timeout 0` waits without a limit.
     """
     name = (getattr(args, "name", None) or "").strip()
     timeout = int(getattr(args, "timeout", None) or 0)
@@ -3198,7 +3294,7 @@ def status(ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = False):
     raise typer.Exit(cmd_status(_ns(ctx, root, as_json)))
 
 
-@app.command("workflow", help="display the agent-authored .rh/workflow.mmd (ascii in-terminal)")
+@app.command("workflow", help="display the agent-authored .rh/workflow.drawio (or .mmd)")
 def workflow_cmd(
     ctx: typer.Context,
     tools: Annotated[bool, typer.Option("--tools")] = False,

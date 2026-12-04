@@ -128,6 +128,23 @@ Shipped in 0.2.3 (see `CHANGELOG.md`).
       Researcher registers each result, Reviewer and Critique demand its script and
       datasheet, the Writer may not cite a result that fails the check
 
+## v0.2.4 — Done reaches the Orchestrator, drawio workflows ✅
+
+Shipped in 0.2.4 (see `CHANGELOG.md`). Both items came from `ISSUES.md`: a finished
+agent that only the user noticed, and a workflow diagram nobody could edit.
+
+- [x] `rh resume` records the backend pane (`.rh/orchestrator.json`), and
+      `rh agent done` pushes one line into it through the backend's primitive:
+      `tmux send-keys`, `tuios send-agent-message`, `herdr agent prompt`
+- [x] `agents.notify` overrides the push command; the state file remains the signal
+      of record, a shell in a tmux pane is refused, and a failed push never fails
+      the close
+- [x] `.rh/workflow.drawio` is the preferred diagram source and `rh workflow`
+      exports `.rh/workflow.png` with the drawio CLI; `.rh/workflow.mmd` stays the
+      fallback (and keeps the ASCII view)
+- [x] role files and the checklist choose drawio first when `rh workflow --tools`
+      shows it, so the Graphiker uses the drawio-design skill instead of guessing
+
 ## v0.3 — Orchestration
 
 The CLI now both prepares and opens the harness: `rh resume` runs the Orchestrator

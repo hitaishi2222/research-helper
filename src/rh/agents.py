@@ -88,7 +88,8 @@ Rules carried into every session:
 - load the research-helper skill first; SKILL.md §0 and §5 are your contract;
 - your checklist is `.rh/CHECKLIST.md` — read it first, then work it top to bottom:
   fill missing environment values by asking the user, wire the launch commands,
-  and author `.rh/workflow.mmd` once the plan is approved;
+  and author `.rh/workflow.drawio` (drawio-design skill when `rh workflow --tools`
+  shows drawio) or `.rh/workflow.mmd` once the plan is approved;
 - in phase 2 record the user-named tools AND the `rh` version in `.rh/ENVIRONMENT.md`;
   re-record it after an upgrade (SKILL.md §10) or the checklist keeps it pending;
 - the board is `rh tasks` (each subtask shown under its task); drop or reorder steps
@@ -117,9 +118,11 @@ Rules carried into every session:
   by that name when you send it work;
 - when a session ends, write `.rh/HANDOFF.md` yourself: what the next session must
   do first. Never generate it from STATUS.md/PLAN.md, and empty it after reading;
-- a spawned agent sends no message: its report lands in `.rh/reports/<agent-name>.md`
-  and its last act is `rh agent done <agent-name>`; read `rh agent status` / the
-  report file, never the pane, and close an agent that did not report with
+- a spawned agent sends no message by hand: its report lands in
+  `.rh/reports/<agent-name>.md` and its last act is `rh agent done <agent-name>`,
+  which pushes one line into this pane when `rh resume` recorded it (tmux, tuios,
+  herdr); read the report, never a spinner. If the push did not arrive, read
+  `rh agent status` / `rh agent wait`. Close an agent that did not report with
   `rh agent done <agent-name> --outcome closed` (rule 13);
 - ask before every state-changing action; a waiver is recorded under `waivers:` in
   STATUS.md by rule number;
@@ -141,7 +144,8 @@ GRAPHIKER_BODY = """# GRAPHIKER agent
 Role: figures, plots, diagrams and illustrations — the role that decides which
 picture carries which data, and that it reads the same way twice.
 Owns: the project's figure and diagram files (plot sources, vector art, rendered
-images) and `.rh/workflow.mmd`.
+images) and `.rh/workflow.drawio` (or `.rh/workflow.mmd` when no drawio skill/CLI
+is available).
 May: choose the chart form, write one script per figure beside the data it reads,
 render plots, 2-D fields and contours, to-scale vector/CAD drawings, flow charts
 and illustrations with the tools the environment record names; register every
@@ -181,7 +185,10 @@ Rules carried into every session:
   the record does not have, ask the Orchestrator: installing is the user's decision,
   an ask-first action, and the record gains the tool only after they agree;
 - the workflow diagram is authored, not generated: the plan's steps, their
-  dependencies and where the project stands now;
+  dependencies and where the project stands now. Write `.rh/workflow.drawio` with
+  the drawio-design skill when `rh workflow --tools` shows drawio, else
+  `.rh/workflow.mmd`; `rh workflow` exports the drawio source to
+  `.rh/workflow.png`;
 - a figure that shows a claim is evidence like any number: it links to its
   script and its data file (`rh data add`), or it does not exist.
 """

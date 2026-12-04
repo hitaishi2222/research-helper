@@ -49,9 +49,10 @@ Nothing here is advice. If a rule cannot be followed, stop and ask.
     `.rh/env.json` are there, state the path to the user, then spawn. Never open an agent in
     `$HOME`, a parent directory, or a neighbouring project.
 13. **Close what you opened.** When a spawned agent finishes, it reports — a report file plus
-    `rh agent done <name>` — and you close the pane and record the close in `STATUS.md`. Closing
-    without a report is `rh agent done <name> --outcome closed`. Agents left running spend the
-    user's credits, and an unclosed agent holds an `agents.count` slot.
+    `rh agent done <name>`, which pushes one line into your pane when `rh resume` recorded it — and
+    you close the pane and record the close in `STATUS.md`. Closing without a report is
+    `rh agent done <name> --outcome closed`. Agents left running spend the user's credits, and an
+    unclosed agent holds an `agents.count` slot.
 14. **One agent means fresh eyes come from a new session, and a handoff is written for it.**
     With `agents.count = 1` nothing independent reviews the work. After a gate-heavy step (plan
     approved, implementation done, critique answered), tell the user to continue in a new session.
@@ -122,7 +123,8 @@ Before writing any artifact, run `rh info <FILE.md>`. It prints the purpose, own
 sections, template and the rules that apply, so no agent has to guess.
 
 The `rh` CLI (§10) keeps its machine state under `.rh/`: `env.json`, `ENVIRONMENT.md`,
-`CHECKLIST.md`, `tasks.json`, `agents/`, `logs/`, `notes/`, `workflow.mmd`, `HANDOFF.md`. The
+`CHECKLIST.md`, `tasks.json`, `agents/`, `logs/`, `notes/`, `workflow.drawio` (or
+`workflow.mmd`), `HANDOFF.md`. The
 artifacts above remain the truth. `.rh/` is derived display state, with four exceptions: `rh env
 set` writes `env.json`; the Orchestrator writes `HANDOFF.md`; `rh` never deletes a downloaded
 paper; and the Orchestrator may hand-edit `tasks.json` for **removal or reordering only**, when
@@ -177,6 +179,14 @@ is plain JSON.
                        // start detached and log to .rh/logs/. `{agent_name}` is the unique
                        // `rh-<project>-<role>` name (with `-2` on collision); `{project}` and
                        // `{role}` are still available if you want to name panes yourself.
+    "notify": "tmux send-keys -t {orchestrator} {message} Enter",  // how `rh agent done`
+                       // pushes the completion line back to the Orchestrator's pane. Blank =
+                       // the backend's shipped command (harnesses.json):
+                       //   tuios send-agent-message -s {session} -w {orchestrator} {message}
+                       //   herdr agent prompt {orchestrator} {message}
+                       // `{orchestrator}` is the pane `rh resume` recorded; the state file
+                       // is still the signal of record, so an unreachable pane is not fatal.
+                       // `{message}`, `{orchestrator}` and `{session}` arrive shell-quoted.
     "shell": "fish",       // shell for `rh spawn terminal`; blank = $SHELL, else sh. Ask, never probe.
     "split": "vertical",   // pane layout for `rh spawn`: vertical | horizontal | window. Ask, never assume.
     "planners": {
@@ -230,7 +240,8 @@ Every phase states its exit gate. Do not enter the next phase with a gate unmet.
 
 `rh init` writes the workspace in one pass: the config, seven role files (each with its §5 scope),
 `.rh/CHECKLIST.md`, your to-do list for the session (environment values still to ask about, launch
-commands to wire, role files to tailor, `.rh/workflow.mmd` after the plan), and an empty
+commands to wire, role files to tailor, `.rh/workflow.drawio` or `.rh/workflow.mmd` after the
+plan), and an empty
 `.rh/HANDOFF.md`. It walks a short questionnaire (name, agent count, backend, CLI, shell, split,
 start template) that shows the keys once, then offers the installed options. It does not ask which
 skills to load; that is your call with `rh env set agents.skills=...`. Enter keeps a configured
@@ -504,7 +515,7 @@ already built.
 | **Reviewer** | review verdicts | read everything, file findings, demand evidence | fix what it finds; independence is the point |
 | **Critique** | the blocking-question list, the veto | question anything, block a gate, demand falsification | implement, soften its own findings |
 | **Writer** | the write-up source and its PDF (`MANUSCRIPT.md`, `.typ` or `.tex`) | read the target venue and article type, draft and restructure, cite from artifacts, typeset in the configured format and compile it | introduce evidence absent from `results/` or `LITERATURE.md`, invent a venue style, or ship a document that does not compile |
-| **Graphiker** | figure and diagram files, `.rh/workflow.mmd` | choose the picture for the data, write one script per figure, draw with the tools the environment record names (plots, contours, CAD/vector drawings, Mermaid flows, SVG illustrations), register each output | invent data, draw a number no registered file carries, make a figure disagree with its caption, probe for tools, install a tool, write prose |
+| **Graphiker** | figure and diagram files, `.rh/workflow.drawio` (or `.mmd`) | choose the picture for the data, write one script per figure, draw with the tools the environment record names (plots, contours, CAD/vector drawings, Mermaid flows, SVG illustrations), register each output | invent data, draw a number no registered file carries, make a figure disagree with its caption, probe for tools, install a tool, write prose |
 
 The Orchestrator wears every hat that has no agent of its own:
 
@@ -551,8 +562,10 @@ and execute it*. The role file also states the completion clause: the report goe
 instead of accepting the harness default. Before spawning, print the project path and confirm
 `.rh/env.json` is there (rule 12), and record the spawn name in `STATUS.md`. Confirm count and models
 with the user if anything differs from `.rh/env.json`. You never learn the outcome from a screen:
+`rh agent done` pushes one line into the Orchestrator pane `rh resume` recorded (tmux, tuios, herdr),
 `rh agent status` lists `open | done | blocked | failed | closed` and each report path, and
-`rh agent wait --name <agent>` blocks when you want to wait. Confirm the close the same way (rule 13).
+`rh agent wait --name <agent>` blocks when you want to wait. If no push arrived, the state file is
+still the signal. Confirm the close the same way (rule 13).
 `rh resume` always runs the Orchestrator in the terminal the user called it from; opening panes is
 your own work, not the resume command's.
 
@@ -645,7 +658,9 @@ Its state lives under `.rh/`:
   data.json       result → script + datasheet(s) + sha256 (`rh data check`)
   sides.json      side projects tracked beside the board (`rh side`)
   logs/ notes/ tmp/
-  workflow.mmd    the workflow diagram, authored by the Graphiker (or the Orchestrator/Researcher)
+  workflow.drawio the workflow diagram, authored by the Graphiker (or the Orchestrator/Researcher);
+                  `.rh/workflow.mmd` is the fallback when no drawio skill/CLI exists;
+                  `rh workflow` exports the PNG to `.rh/workflow.png`
 ```
 
 Commands, by phase:
@@ -678,7 +693,7 @@ Commands, by phase:
 | `rh agent status`, `rh log tail` | any | running agents, logs. Gate problems are printed by `rh tasks` and `rh status` |
 | `rh handoff` / `rh handoff --clear` | any | show the next-session handoff the Orchestrator wrote, or empty it after reading (rule 14) |
 | `rh info [FILE.md]` | any | what an artifact is for: owner, phase, sections, template, rules |
-| `rh workflow` | 4+ | displays `.rh/workflow.mmd`; `--tools` lists installed renderers |
+| `rh workflow` | 4+ | displays `.rh/workflow.drawio` (exports `.rh/workflow.png`) or `.rh/workflow.mmd`; `--tools` lists installed renderers |
 
 ### Upgrading `rh`
 
@@ -700,13 +715,15 @@ No network, no installation, no automatic upgrade happens at any point.
 
 Contracts that keep the two layers consistent:
 
-1. **`workflow.mmd` is agent-authored.** The Graphiker, or you or the Researcher when none is open,
-   writes it when the plan changes: the
-   step DAG with dependencies and the current position, in the syntax of an installed renderer
-   (`rh workflow --tools`). The CLI displays it and can render `--png` or `--svg`. With no renderer
-   installed it lists options and the user picks; nothing is downloaded or installed automatically,
-   not even through `npx`. `rh` never creates or overwrites `.rh/workflow.mmd` (transient sources go
-   to `.rh/tmp/`); with no file it reports the workflow as pending.
+1. **The workflow diagram is agent-authored.** The Graphiker, or you or the Researcher when none is
+   open, writes `.rh/workflow.drawio` with the drawio-design skill when `rh workflow --tools` shows
+   drawio; otherwise it writes `.rh/workflow.mmd`. Either way it shows the step DAG with dependencies
+   and the current position, and is rewritten when the plan changes. `rh workflow` displays it and
+   exports the drawio source to `.rh/workflow.png` (`--png` / `--svg` pick the format); a mermaid
+   source still gets the ASCII view. With no renderer installed the CLI lists options and the user
+   picks; nothing is downloaded or installed automatically, not even through `npx`. `rh` never
+   creates or overwrites the source (transient `.mmd` files go to `.rh/tmp/`); with no file it
+   reports the workflow as pending.
 2. **`rh tasks phase` enforces the hard gates of §3, but the artifacts are the gate.** Passing the CLI
    check is not an exit gate by itself: user confirmation, planner agreement and critique sign-off
    still happen per §3.
@@ -720,7 +737,9 @@ Contracts that keep the two layers consistent:
    role agent through `agents.spawn`, else detached with a log in `.rh/logs/`, under rules 12 and 13.
    The pane name is the unique agent name (`{agent_name}` in `agents.spawn`), so parallel projects
    never collide and two agents of one role stay distinguishable.
-5. **`rh workflow` prefers an installed renderer.** `bm` (beautiful-mermaid CLI) first, then
+5. **`rh workflow` prefers the drawio source, then an installed mermaid renderer.** A `.drawio` file
+   exports through the `drawio` CLI; a `.mmd` file renders with `bm` (beautiful-mermaid CLI) first,
+   then
    `mermaid-ascii`, `mermansi`, `mermaid2term`, `merx`, `ma`, and a compact text view when none fits.
 6. **`--json` works on every command** for agent reads. Never parse the pretty output.
 7. **Launch commands are configuration, not code.** `rh` hardcodes no agent flag;

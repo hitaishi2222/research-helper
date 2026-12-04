@@ -1792,6 +1792,8 @@ def cmd_phase_set(args, root: Path):
         print(f"  exit gate ({status}): {exit_gate(current)}")
         for warning in config.data_warnings(root):
             print(ui.colorize(f"  ⚠ {warning}", ui.YELLOW))
+        for warning in config.verify_warnings(root):
+            print(ui.colorize(f"  ⚠ {warning}", ui.YELLOW))
         for warning in config.input_warnings(root):
             print(ui.colorize(f"  ⚠ {warning}", ui.YELLOW))
         if args.phase is None:
@@ -1811,11 +1813,15 @@ def cmd_phase_set(args, root: Path):
     if args.phase > current and not args.force:
         # hard gate (SKILL.md §3): do not enter the next phase with an unmet gate
         unmet = [i for i in REQUIRED_BEFORE.get(args.phase, ()) if not gate["done"][i]]
-        if unmet:
+        # phase 9 CLOSE closes a document nobody checked: entering it needs a pass on
+        # the current bytes, not one from before the last edit (rule 18)
+        stale = config.verify_warnings(root) if args.phase >= 9 else []
+        if unmet or stale:
             names = ", ".join(tasks_mod.phase_name(i) for i in unmet)
+            reason = f"unmet exit gates: {names}" if unmet else "the phase-8 gate is not met"
             print(
                 ui.colorize(
-                    f"✗ refusing to enter {tasks_mod.phase_name(args.phase)} — unmet exit gates: {names}",
+                    f"✗ refusing to enter {tasks_mod.phase_name(args.phase)} — {reason}",
                     ui.RED,
                 ),
                 file=sys.stderr,
@@ -1825,6 +1831,8 @@ def cmd_phase_set(args, root: Path):
                     f"  - {tasks_mod.phase_name(i)}: {exit_gate(i)}",
                     file=sys.stderr,
                 )
+            for warning in stale:
+                print(f"  - {warning}", file=sys.stderr)
             print(
                 ui.colorize(
                     "  or re-run with --force and record the waiver in STATUS.md (SKILL.md §0 rule 11)",
@@ -1882,6 +1890,7 @@ def cmd_describe(args, root: Path):
             ".rh/notes/": "rh add note files (heading-structured)",
             ".rh/tasks.json": "machine-readable board (idle|working|complete; side tasks carry `side`)",
             ".rh/data.json": "result → script + datasheet(s), hashes of all three (`rh data check`)",
+            ".rh/verify.json": "the last clean `rh verify` pass: file, sha256, claims, when (rule 18)",
             ".rh/sides.json": "side projects tracked beside the main board (`rh side`)",
             ".rh/workflow.drawio": "agent-authored workflow diagram, exported to .rh/workflow.png (rh workflow)",
             ".rh/workflow.mmd": "agent-authored mermaid fallback for the workflow diagram",
@@ -2851,6 +2860,11 @@ def cmd_verify(args, root: Path):
     strict = bool(getattr(args, "strict", False))
     has_advisory = any(f["type"] == "no-evidence" for f in data["findings"])
     failed = (not data["ok"]) or (strict and has_advisory)
+    stale = data["stamp"] if data["stamp"] and not data["stamp"].get("current") else None
+    # a clean run is the pass, and it records the bytes it read: the phase-8 gate
+    # trusts a digest, never a recollection (rule 18)
+    if not failed and not has_advisory and data["sha256"]:
+        verify_mod.write_stamp(root, data)
     if getattr(args, "json", False):
         ui.json_out({**data, "strict": strict, "failed": failed})
         return 1 if failed else 0
@@ -2858,6 +2872,14 @@ def cmd_verify(args, root: Path):
     if data["message"]:
         print(ui.colorize(data["message"], ui.DIM))
         return 0
+    if stale:
+        print(
+            ui.colorize(
+                f"a pass on {stale.get('when', '?')} covered different bytes "
+                f"({str(stale.get('sha256'))[:12]}) — this run supersedes it.",
+                ui.YELLOW,
+            )
+        )
     print(
         ui.colorize(
             f"{data['claims']} claim block(s); each `evidence:` line is checked, and "
@@ -2867,6 +2889,7 @@ def cmd_verify(args, root: Path):
     )
     if not data["findings"]:
         print(ui.colorize("✓ every claim is paired with a file that carries it.", ui.GREEN))
+        print(ui.colorize(f"  recorded pass for {data['sha256'][:12]}", ui.DIM))
         return 0
     for f in data["findings"]:
         if f["type"] == "no-evidence":
@@ -2879,7 +2902,7 @@ def cmd_verify(args, root: Path):
         print(
             ui.colorize(
                 "claims without evidence are advisory here — `rh verify --strict` fails them, "
-                "and that is the phase-8 gate.",
+                "and that is the phase-8 gate. Nothing was recorded: only a clean run passes.",
                 ui.DIM,
             )
         )

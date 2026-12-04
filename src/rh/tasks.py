@@ -317,8 +317,10 @@ PHASE_EXIT = {
     4: "PLAN.md: both planners agreed + the user approved it",
     5: "STATUS.md describes reality (phase, step, blockers, history)",
     6: "plan steps checked, tests green, results/ reproduces from a clean run and `rh data check` passes (every result links its script and datasheet)",
-    7: "zero open blocking questions from Critique",
-    8: "every claim has an evidence line and `rh verify --strict` passes, Critique signed off",
+    7: "zero open blocking questions from Critique — every numbered concern (`C01`…) has a "
+       "status, and the AI failure-mode checklist came back clean or the user called it",
+    8: "every claim has an evidence line and `rh verify --strict` passes on the current bytes, "
+       "Critique signed off",
     9: "all steps checked, close log written, handoff written, push question answered",
 }
 

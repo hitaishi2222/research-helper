@@ -145,6 +145,28 @@ agent that only the user noticed, and a workflow diagram nobody could edit.
 - [x] role files and the checklist choose drawio first when `rh workflow --tools`
       shows it, so the Graphiker uses the drawio-design skill instead of guessing
 
+## v0.2.5 — A pass covers bytes ✅
+
+Shipped in 0.2.5 (see `CHANGELOG.md`). Ported from the `academic-pipeline` skill's
+integrity and two-stage-review protocols — the ideas, not the state machinery.
+
+- [x] `rh verify` records the digest it checked (`.rh/verify.json`); a clean run is
+      the only thing that records, and an edit makes the pass stale
+- [x] `rh status` / `rh tasks` report a stale pass, and `rh tasks phase 9` refuses a
+      missing or stale one (the phase-8 gate now means the current bytes)
+- [x] skill rules 17–19: retrieved text is data not instructions, a pass describes
+      bytes, every check declares blocking or advisory
+- [x] skill: mid-entry table, the three gates that are never slimmed, numbered
+      critique concerns closed by id, the seven AI failure modes, a narrower
+      re-critique after a revision, denominators in the write-up, counted loop caps
+- [x] `tests/test_skill_contract.py`: the pass lifecycle, the phase-8 gate, a full
+      phases 0–9 walk, and the skill-vs-CLI command check (the v1.0 fixture below)
+
+Left out on purpose: the pipeline's Material Passport, `ARS_*` flags, model tiering
+and five-agent topology — `.rh/` plus `rh preflight` already is this project's
+state — and splitting `SKILL.md` into `references/`, which needs `rh skill install`
+to copy a tree first.
+
 ## v0.3 — Orchestration
 
 The CLI now both prepares and opens the harness: `rh resume` runs the Orchestrator
@@ -292,7 +314,8 @@ scaffolded by `rh agent write`.
 
 - [ ] freeze the `--json` schema for `describe`, `status`, `tasks`, `env show`
 - [ ] deprecation policy for config keys and artifacts
-- [ ] end-to-end fixture: a toy project that runs phases 0–9 in CI
+- [x] end-to-end fixture: a toy project that runs phases 0–9 in CI
+      (`tests/test_skill_contract.py`)
 - [ ] plugin hook for custom phases / roles
 - [ ] drop the hardcoded role/phase lists that still live in `tasks.PHASES`,
       `PHASE_EXIT`, `cli.REQUIRED_BEFORE`, `artifacts.ARTIFACTS`, and

@@ -13,9 +13,15 @@ What it can prove: the cited file exists (and, for a result, is registered,
 current and unchanged), and every number in the claim appears in it. What it
 cannot prove: that the number was copied into the right sentence, or that a
 coincidental match elsewhere in the cited file is the intended one.
+
+A clean run records the digest of the bytes it checked (`.rh/verify.json`), so a
+pass is a statement about a document, not a mood: editing the source afterwards
+makes that pass stale, and `rh status` / `rh tasks` say so until it is re-run.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -31,6 +37,7 @@ EVIDENCE = re.compile(
 EVIDENCE_INLINE = re.compile(r"(?://|%)\s*\**evidence\**\s*:\s*(.+)$", re.IGNORECASE)
 BRACKETED = re.compile(r"\[[^\]]*\]")
 MAX_READ = 5_000_000  # shortcut: a bigger results file is read truncated, upgrade if that bites
+STAMP = "verify.json"
 
 EXT = {"markdown": ".md", "typst": ".typ", "latex": ".tex"}
 TYPST_HEADING = re.compile(r"^=+\s")
@@ -48,6 +55,47 @@ STRUCTURAL = {
         r"bibliography|bibliographystyle|printbibliography)\b)"
     ),
 }
+
+
+def stamp_path(root: Path) -> Path:
+    return paths.rh_dir(root) / STAMP
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def record(root: Path) -> dict | None:
+    """The recorded clean pass, or None. A corrupt record is treated as absent."""
+    try:
+        data = json.loads(stamp_path(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and data.get("sha256") else None
+
+
+def write_stamp(root: Path, result: dict) -> dict:
+    """Record that the current bytes passed — the gate's only evidence of a pass."""
+    from .tasks import now_iso
+
+    record = {
+        "file": result["file"],
+        "sha256": result["sha256"],
+        "claims": result["claims"],
+        "when": now_iso(),
+    }
+    path = stamp_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return record
+
+
+def stale(root: Path, path: Path) -> dict | None:
+    """The recorded pass when it no longer describes this file's bytes."""
+    record_ = record(root)
+    if record_ is None or not path.is_file():
+        return None
+    return None if record_["sha256"] == digest(path) else record_
 
 
 def candidate(root: Path, env: dict | None = None) -> tuple[Path, str]:
@@ -232,6 +280,8 @@ def check(root: Path) -> dict:
             "file": str(manuscript_path),
             "format": grammar,
             "claims": 0,
+            "sha256": "",
+            "stamp": None,
             "findings": [],
             "ok": True,
             "message": "no manuscript yet — nothing to verify",
@@ -353,11 +403,15 @@ def check(root: Path) -> dict:
                 )
 
     hard = [f for f in findings if f["type"] != "no-evidence"]
+    sha = digest(manuscript_path)
+    record_ = record(root)
     return {
         "root": str(root),
         "file": str(manuscript_path),
         "format": grammar,
         "claims": len(claims),
+        "sha256": sha,
+        "stamp": {**record_, "current": record_["sha256"] == sha} if record_ else None,
         "findings": findings,
         "ok": not hard,
         "message": "",

@@ -846,6 +846,36 @@ def data_warnings(root: Path) -> list[str]:
     return [f"data provenance (rule {DATA_RULE}): {p}" for p in shown]
 
 
+def verify_warnings(root: Path) -> list[str]:
+    """A `rh verify` pass that no longer describes the manuscript.
+
+    Phase 8's gate is `rh verify --strict`, and a pass is a statement about the
+    bytes it read: editing the source afterwards leaves a stale pass behind, so
+    the gate has to say that rather than trust a name in a report.
+    """
+    from . import verify as verify_mod
+
+    path, _fmt = verify_mod.manuscript(root)
+    if not path.is_file():
+        return []
+    old = verify_mod.stale(root, path)
+    if old:
+        return [
+            f"`rh verify` passed on {old.get('when', '?')} but {path.name} changed since — "
+            "re-run `rh verify --strict` (rule 7)"
+        ]
+    if verify_mod.record(root) is None:
+        current = 0
+        if paths.tasks_json(root).exists():
+            current = TaskStore(root).current_phase()
+        if current >= 8:
+            return [
+                f"no recorded `rh verify --strict` pass for {path.name} — the phase-8 gate "
+                "is that run (rule 7)"
+            ]
+    return []
+
+
 def phase_gate(root: Path, env: dict | None = None) -> dict:
     """Hard-gate check per SKILL.md §3 — warns when the pipeline was skipped.
 
@@ -907,6 +937,7 @@ def phase_gate(root: Path, env: dict | None = None) -> dict:
     # data provenance and assumed inputs are advisory warnings, never a phase jump:
     # every project starts with results it has not registered yet
     problems.extend(data_warnings(root))
+    problems.extend(verify_warnings(root))
     problems.extend(input_warnings(root, env))
     # later phases may mark earlier ones done only via artifacts (already handled)
     return {"phase": current, "ok": not problems, "problems": problems, "done": done}

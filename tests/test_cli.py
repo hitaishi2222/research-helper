@@ -501,12 +501,25 @@ def test_agent_names_are_mechanically_unique(tmp_path, capsys):
     for _ in range(2):
         assert run(["--root", root, "spawn", "researcher", "go", "--force"]) == 0
     names = sorted(p.stem for p in (tmp_path / ".rh" / "agents").glob("*.json"))
-    assert names == ["rh-fiber-noise-researcher", "rh-fiber-noise-researcher-2"]
+    assert names == ["RES-1", "RES-2"]
     # briefs never overwrite each other
     assert len(list((tmp_path / ".rh" / "briefs").glob("*.md"))) == 2
     assert run(["--root", root, "spawn", "researcher", "go", "--force",
                 "--name", "pilot"]) == 0
-    assert (tmp_path / ".rh" / "agents" / "rh-fiber-noise-researcher-pilot.json").exists()
+    assert (tmp_path / ".rh" / "agents" / "RES-pilot.json").exists()
+
+
+def test_agent_names_continue_from_legacy_names(tmp_path):
+    """A project that already ran fourteen researchers starts at RES-15."""
+    from rh import agentstate
+    (tmp_path / ".rh" / "agents").mkdir(parents=True)
+    for n in [""] + [str(i) for i in range(2, 15)]:
+        name = "rh-optics-researcher" + (f"-{n}" if n else "")
+        (tmp_path / ".rh" / "agents" / f"{name}.json").write_text("{}")
+    env = {"project": {"name": "Optics"}, "agents": {}}
+    assert agentstate.derive_name(tmp_path, env, "researcher") == "RES-15"
+    assert agentstate.derive_name(tmp_path, env, "reviewer") == "REV-1"
+    assert agentstate.role_tag("coder") == "COD"
 
 
 def test_spawn_unknown_role_and_missing_command(tmp_path, capsys):
@@ -1112,17 +1125,17 @@ def test_resume_reads_handoff_only_when_written(tmp_path, capsys):
     assert "rh handoff --clear" in prompt and "instructions the last session left" in prompt
 
 
-def test_spawn_pane_name_is_project_scoped(tmp_path, capsys):
+def test_spawn_pane_name_is_the_agent_name(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     run(["--root", root, "env", "set", "project.name=Optics Lab",
          "agents.commands.researcher=pi --model {model} --system-prompt-file {agent_file} {prompt}",
-         "agents.spawn=tmux new-window -n rh-{project}-{agent} -c {root} {command}"])
+         "agents.spawn=tmux new-window -n {agent_name} -c {root} {command}"])
     capsys.readouterr()
     assert run(["--root", root, "spawn", "researcher", "do S01", "--dry-run", "--json"]) == 0
     data = payload(capsys.readouterr().out, "{")
-    assert data["command"].startswith("tmux new-window -n rh-optics-lab-researcher ")
-    assert "rh-optics-lab-researcher" in data["prompt"]
+    assert data["command"].startswith("tmux new-window -n RES-1 ")
+    assert "RES-1" in data["prompt"]
 
 
 def test_spawn_resolves_the_backend_template(tmp_path, capsys):
@@ -1135,7 +1148,7 @@ def test_spawn_resolves_the_backend_template(tmp_path, capsys):
     assert run(["--root", root, "spawn", "researcher", "go", "--dry-run", "--json"]) == 0
     data = payload(capsys.readouterr().out, "{")
     assert data["mode"] == "pane"
-    assert data["command"].startswith("tmux new-window -n rh-fiber-noise-researcher ")
+    assert data["command"].startswith("tmux new-window -n RES-1 ")
     assert data["spawn_source"] == "backends.tmux"
 
 
@@ -1281,7 +1294,7 @@ def test_agent_done_pushes_one_line_to_the_orchestrator(tmp_path, capsys):
     assert data["state"] == "done"
     assert data["notify"]["sent"] is True and data["notify"]["via"] == "agents.notify"
     note = (tmp_path / "note.txt").read_text()
-    assert name in note and "ok" in note and f".rh/reports/{name}.md" in note
+    assert note == f"{name} has completed its work."
 
 
 def test_agent_done_skips_the_push_when_the_orchestrator_is_the_caller(
@@ -1361,6 +1374,57 @@ def test_resume_records_the_backend_pane(tmp_path, monkeypatch):
     assert notify.load(tmp_path) is None
 
 
+def test_resume_records_the_configured_backends_address(tmp_path, monkeypatch):
+    """tuios sets HERDR_PANE_ID too (herdr-in-tuios); the tuios backend must win."""
+    (tmp_path / ".rh").mkdir()
+    monkeypatch.setenv("HERDR_PANE_ID", "w1:p2")
+    monkeypatch.setenv("TUIOS_PANE_ID", "82c565ca-efd6-466d-994c-53979c3416ff")
+    monkeypatch.setenv("TUIOS_SESSION", "session-0")
+    env = config.deep_merge(
+        config.DEFAULT_ENV, {"agents": {"backend": "tuios", "notify": ""}}
+    )
+    addr = notify.record(tmp_path, env)
+    assert addr["backend"] == "tuios" and addr["pane"] == "82c565ca"
+    assert addr["session"] == "session-0"
+    template, source = notify.resolve_template(env, "tuios")
+    assert source == "backends.tuios.notify" and "-w {orchestrator}" in template
+
+
+def test_stale_recorded_backend_is_refused_not_misdirected(tmp_path):
+    (tmp_path / ".rh").mkdir()
+    (tmp_path / ".rh" / "orchestrator.json").write_text(json.dumps(
+        {"backend": "herdr", "pane": "w1:p2", "session": ""}
+    ))
+    env = config.deep_merge(
+        config.DEFAULT_ENV, {"agents": {"backend": "tuios", "notify": ""}}
+    )
+    note = notify.send(tmp_path, env, {"name": "RES-1", "outcome": "ok"})
+    assert note["sent"] is False
+    assert "agents.backend is tuios" in note["detail"]
+    assert "re-run `rh resume`" in note["detail"]
+
+
+def test_completion_message_names_work_not_a_report():
+    assert notify.message({"name": "RES-1", "outcome": "ok"}) == (
+        "RES-1 has completed its work."
+    )
+    assert "blocked" in notify.message({"name": "RES-1", "outcome": "blocked"})
+
+
+def test_agent_done_finds_a_name_case_insensitively(tmp_path, capsys):
+    root = str(tmp_path)
+    run(["--root", root, "init", "--non-interactive"])
+    run(["--root", root, "env", "set",
+         "agents.commands.researcher=pi --model {model} {prompt}",
+         "agents.spawn=true {command}"])
+    run(["--root", root, "spawn", "researcher", "go"])
+    (tmp_path / ".rh" / "reports" / "RES-1.md").write_text("done\n")
+    capsys.readouterr()
+    assert run(["--root", root, "agent", "done", "res-1", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["name"] == "RES-1" and data["state"] == "done"
+
+
 def test_agent_wait_returns_when_the_marker_lands(tmp_path, capsys):
     import threading
     root = str(tmp_path)
@@ -1401,8 +1465,8 @@ def test_agent_wait_times_out_and_names_the_open_agents(tmp_path, capsys):
     capsys.readouterr()
     assert run(["--root", root, "agent", "wait", "--timeout", "1"]) == 1
     err = capsys.readouterr().err
-    assert "timed out" in err and "rh-optics-lab-researcher" in err
-    assert "rh-optics-lab-critique" in err
+    assert "timed out" in err and "RES-1" in err
+    assert "CRI-1" in err
     assert run(["--root", root, "agent", "wait", "--name", "rh-nope"]) == 2
 
 
@@ -1444,7 +1508,7 @@ def test_pane_spawns_count_and_done_frees_the_budget(tmp_path, capsys):
     # a pane agent now occupies the budget — the refusal names it
     assert run(["--root", root, "spawn", "researcher", "go again", "--dry-run"]) == 1
     err = capsys.readouterr().err
-    assert "rh-" in err and "open" in err
+    assert "RES-1" in err and "open" in err
     name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
     assert run(["--root", root, "agent", "done", name, "--outcome", "closed"]) == 0
     capsys.readouterr()
@@ -2305,27 +2369,27 @@ def test_end_to_end_completion_contract_and_preflight(tmp_path, capsys):
     for _ in range(2):
         assert run(["--root", root, "spawn", "researcher", "do S01"]) == 0
     names = sorted(p.stem for p in (tmp_path / ".rh" / "agents").glob("*.json"))
-    assert names == ["rh-optics-lab-researcher", "rh-optics-lab-researcher-2"]
+    assert names == ["RES-1", "RES-2"]
     briefs = sorted(p.stem for p in (tmp_path / ".rh" / "briefs").glob("*.md"))
     assert briefs == names
     # the budget is full: a third agent is refused and the message names them
     capsys.readouterr()
     assert run(["--root", root, "spawn", "critique", "review it"]) == 1
     err = capsys.readouterr().err
-    assert "rh-optics-lab-researcher" in err and "rh-optics-lab-researcher-2" in err
+    assert "RES-1" in err and "RES-2" in err
 
     # the first agent reports; status and wait both read the file, not a pane
-    report = tmp_path / ".rh" / "reports" / "rh-optics-lab-researcher.md"
+    report = tmp_path / ".rh" / "reports" / "RES-1.md"
     report.write_text("# Report\n- S01 done, gain 0.42, evidence: results/S01.csv\n")
-    assert run(["--root", root, "agent", "done", "rh-optics-lab-researcher"]) == 0
+    assert run(["--root", root, "agent", "done", "RES-1"]) == 0
     capsys.readouterr()
     assert run(["--root", root, "agent", "status", "--json"]) == 0
     rows = payload(capsys.readouterr().out, "[")
     states = {r["name"]: r["state"] for r in rows if r.get("name")}
-    assert states["rh-optics-lab-researcher"] == "done"
-    assert states["rh-optics-lab-researcher-2"] == "open"
+    assert states["RES-1"] == "done"
+    assert states["RES-2"] == "open"
     assert run(["--root", root, "agent", "wait", "--name",
-                "rh-optics-lab-researcher", "--timeout", "1"]) == 0
+                "RES-1", "--timeout", "1"]) == 0
     assert "done" in capsys.readouterr().out
     # the freed slot takes the critique agent
     assert run(["--root", root, "spawn", "critique", "review it"]) == 0

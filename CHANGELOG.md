@@ -4,6 +4,43 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 [Keep a Changelog](https://keepachangelog.com/1.1.0/); this project uses
 [semantic versioning](https://semver.org/).
 
+## [0.2.6] — 2026-12-07
+
+A completion push now goes to a pane the backend can actually address, and agents
+have names a person can say. Both came from `oam_scg` (GAPS C6 and `ISSUES.md`):
+tuios sets `HERDR_PANE_ID` as well, so `rh resume` recorded a herdr `w…:p…` id
+that `tuios send-agent-message` rejects, and every agent was a
+`rh-<project>-<role>` mouthful.
+
+### Fixed
+
+- **`rh resume` records the configured backend's pane id.** `agents.backend`
+  decides which environment id is the address, and a tuios pane is stored as the
+  short id its commands accept (`82c565ca`), not the surrounding herdr id. A host
+  that runs one backend inside another sets both variables; the recorded one is
+  now the one `rh agent done` can send to.
+- **The completion line says what happened, once.** `rh agent done` pushes
+  `RES-1 has completed its work.` (a blocked or failed agent still names its
+  outcome); the report path stays in `rh agent status`.
+- **A stale record is refused, not misdirected.** When `.rh/orchestrator.json`
+  names a different backend than `agents.backend`, the push says so and asks for
+  one `rh resume` in the configured pane instead of sending that backend a
+  command for an id it cannot address.
+- **Agent names are role tags**: `RES-1`, `REV-2`, `LIT-1`, `CRI-1`, `WRI-1`,
+  `GRF-1`; a custom role gets its first three letters (`coder` → `COD-1`).
+  Numbering continues from legacy `rh-<project>-<role>` files already on disk,
+  so a project with fourteen researchers starts at `RES-15`. `--name pilot`
+  becomes `RES-pilot`.
+- **Agent lookup is case-insensitive.** `rh agent done res-1` finds `RES-1`; the
+  state, brief and report paths keep the tag's case, so the file the agent is
+  told to write is the file `rh agent done` reads.
+
+### Changed
+
+- `rh spawn`/`rh resume` docs, the bundled skill's rule 15 and the phase
+  checklist describe the tag names; a hand-written `agents.spawn` template should
+  use `{agent_name}` rather than building `rh-{project}-{agent}` itself.
+
 ## [0.2.5] — 2026-12-04
 
 A pass has to be about something. `rh verify` now records the bytes it checked, so an

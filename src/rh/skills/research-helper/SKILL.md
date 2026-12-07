@@ -60,12 +60,13 @@ Nothing here is advice. If a rule cannot be followed, stop and ask.
     to watch out for. It is empty at `rh init`, `rh resume` reads it only when it has content, and
     you clear it with `rh handoff --clear` once absorbed. Never generate it from `STATUS.md` or
     `PLAN.md`; those are state, the handoff is the next move.
-15. **Names are project-scoped and mechanically unique.** Every pane, window or workspace is named
-    `rh-<project>-<role>` (e.g. `rh-optics-researcher`), never `rh-<role>`, so two projects never
-    clash. `rh spawn` derives that name itself and appends `-2`, `-3` … when an open agent already
-    holds it; `--name <suffix>` only forces a meaningful suffix. The same name keys the brief
-    (`.rh/briefs/`), the report (`.rh/reports/`) and the state file (`.rh/agents/<name>.json`), so
-    never rename an agent by hand. Address it by that name, and record it in `STATUS.md`.
+15. **Names are tag-scoped and mechanically unique.** Every pane, window or workspace is named
+    `<TAG>-<n>` — `RES-1`, `REV-2`, `LIT-1`, `CRI-1`, `WRI-1`, `GRF-1` (a custom role uses its first
+    three letters) — and the number is per role, never reused. `rh spawn` derives that name itself
+    and continues from any legacy `rh-<project>-<role>` files in `.rh/agents/`; `--name <suffix>`
+    only forces a meaningful suffix (`RES-pilot`). The same name keys the brief (`.rh/briefs/`), the
+    report (`.rh/reports/`) and the state file (`.rh/agents/<name>.json`), so never rename an agent
+    by hand. Address it by that name, and record it in `STATUS.md`.
 16. **An assumed input may not carry a claim.** Every value a result multiplies is either
     `confirmed` (with who and when) or `assumed` in `project.inputs` (phase 2). An assumed value may
     not appear in a claim until it is confirmed, or waived under rule 11 by naming rule 16 — and a
@@ -188,16 +189,18 @@ is plain JSON.
     "spawn": "tmux new-window -n {agent_name} -c {root} {command}",  // how `rh spawn` opens
                        // an agent; {command} is the launch command, shell-quoted. Empty =
                        // start detached and log to .rh/logs/. `{agent_name}` is the unique
-                       // `rh-<project>-<role>` name (with `-2` on collision); `{project}` and
+                       // `RES-1` / `REV-2` name (numbered per role); `{project}` and
                        // `{role}` are still available if you want to name panes yourself.
     "notify": "tmux send-keys -t {orchestrator} {message} Enter",  // how `rh agent done`
                        // pushes the completion line back to the Orchestrator's pane. Blank =
                        // the backend's shipped command (harnesses.json):
                        //   tuios send-agent-message -s {session} -w {orchestrator} {message}
                        //   herdr agent prompt {orchestrator} {message}
-                       // `{orchestrator}` is the pane `rh resume` recorded; the state file
-                       // is still the signal of record, so an unreachable pane is not fatal.
-                       // `{message}`, `{orchestrator}` and `{session}` arrive shell-quoted.
+                       // `{orchestrator}` is the pane `rh resume` recorded, in the configured
+                       // backend's own id form (tuios: the short id its commands accept); the
+                       // state file is still the signal of record, so an unreachable pane is
+                       // not fatal. `{message}` is one line such as `RES-1 has completed its
+                       // work.` `{message}`, `{orchestrator}` and `{session}` arrive shell-quoted.
     "shell": "fish",       // shell for `rh spawn terminal`; blank = $SHELL, else sh. Ask, never probe.
     "split": "vertical",   // pane layout for `rh spawn`: vertical | horizontal | window. Ask, never assume.
     "planners": {
@@ -822,8 +825,8 @@ Contracts that keep the two layers consistent:
 4. **Same-terminal resume, explicit spawning.** Only the Orchestrator follows `rh resume`, and it
    never opens a pane: it execs the agent where the user typed the command. `rh spawn` opens one
    role agent through `agents.spawn`, else detached with a log in `.rh/logs/`, under rules 12 and 13.
-   The pane name is the unique agent name (`{agent_name}` in `agents.spawn`), so parallel projects
-   never collide and two agents of one role stay distinguishable.
+   The pane name is the unique agent name (`{agent_name}` in `agents.spawn`: `RES-1`, `REV-2` …),
+   so two agents of one role stay distinguishable.
 5. **`rh workflow` prefers the drawio source, then an installed mermaid renderer.** A `.drawio` file
    exports through the `drawio` CLI; a `.mmd` file renders with `bm` (beautiful-mermaid CLI) first,
    then

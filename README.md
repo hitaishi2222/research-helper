@@ -146,22 +146,27 @@ Placeholders: `{role} {agent} {agent_name} {prompt} {prompt_file} {root} {name} 
 that omits `{model}`/`{thinking}`/`{skills}` still runs — `rh` warns that your env.json
 is not being honoured instead of guessing a flag.
 
-`{agent_name}` is the unique agent name: `rh-<project>-<role>`, with `-2`, `-3` … when
-an open agent already holds it, so two agents of one role never share a pane, a brief
-or a report. `rh spawn` writes the whole prompt to `.rh/briefs/<agent_name>.md` and
+`{agent_name}` is the unique agent name: a role tag plus a per-role number — `RES-1`,
+`REV-1`, `LIT-1`, `CRI-1`, `WRI-1`, `GRF-1` (a custom role uses its first three
+letters). The number continues from any legacy `rh-<project>-<role>` files already on
+disk and is never reused, so two agents of one role never share a pane, a brief or a
+report. `--name pilot` only forces a suffix (`RES-pilot`). `rh spawn` writes the
+whole prompt to `.rh/briefs/<agent_name>.md` and
 launches with one line (``Read .rh/briefs/<agent_name>.md and execute it.``); the agent
 writes `.rh/reports/<agent_name>.md` and finishes with `rh agent done <agent_name>`.
 
 The state file (`.rh/agents/<name>.json`) is the signal of record — `rh agent status`
 and `rh agent wait` read it. When `rh resume` ran inside a backend pane it records that
-address in `.rh/orchestrator.json`, and `rh agent done` also **pushes one line into the
-Orchestrator's pane** through the backend's own primitive: `tmux send-keys`, `tuios
-send-agent-message` (mail, nothing typed), or `herdr agent prompt`. The push command is
-`agents.notify` in `.rh/env.json`, defaulting to the backend entry in `harnesses.json`;
-with no recorded pane, or a failed send, the state file is still the truth. A shell in
-the recorded tmux pane is refused rather than typed into. `{project}` and `{role}` are
-still there if you want to build names yourself — but a hand-built name collides on the
-second agent, and `rh` warns about it.
+address in `.rh/orchestrator.json` — the configured backend's own id form, so a
+tuios pane is stored as the short id its commands accept, not as a herdr wrapper —
+and `rh agent done` also **pushes one line into the Orchestrator's pane** through the
+backend's own primitive: `tmux send-keys`, `tuios send-agent-message` (mail, nothing
+typed), or `herdr agent prompt`. The line says `RES-1 has completed its work.` The
+push command is `agents.notify` in `.rh/env.json`, defaulting to the configured
+backend's entry in `harnesses.json`; with no recorded pane, or a failed send, the
+state file is still the truth. A shell in the recorded tmux pane is refused rather
+than typed into. `{project}` and `{role}` are still there if you want to build names
+yourself — but a hand-built name collides on the second agent, and `rh` warns about it.
 
 **Pane backends are data, not flags you have to know.** `agents.backend` picks
 one, and `rh spawn` resolves the pane command in this order:

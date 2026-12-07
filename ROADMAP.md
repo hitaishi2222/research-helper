@@ -167,6 +167,22 @@ and five-agent topology — `.rh/` plus `rh preflight` already is this project's
 state — and splitting `SKILL.md` into `references/`, which needs `rh skill install`
 to copy a tree first.
 
+## v0.2.6 — An address the backend can reach, and names a person can say ✅
+
+Shipped in 0.2.6 (see `CHANGELOG.md`). Both items came from `ISSUES.md` and GAPS
+C6 in `oam_scg`: a completion push that could not find its pane in tuios, and
+`rh-<project>-<role>` names nobody wanted to type.
+
+- [x] `rh resume` records the **configured** backend's addressable id; a tuios
+      pane is the short id its commands accept, even when `HERDR_PANE_ID` is also
+      set by the host
+- [x] the push line is one sentence (`RES-1 has completed its work.`); blocked
+      and failed outcomes still say so, the report stays in `rh agent status`
+- [x] agent names are role tags (`RES-1`, `REV-1`, `LIT-1`, …), numbered per
+      role and continued from legacy `rh-<project>-<role>` files
+- [x] agent lookup is case-insensitive; brief, report and state paths keep the
+      tag's case so the file named in the prompt is the file `rh agent done` reads
+
 ## v0.3 — Orchestration
 
 The CLI now both prepares and opens the harness: `rh resume` runs the Orchestrator

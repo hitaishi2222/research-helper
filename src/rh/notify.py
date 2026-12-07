@@ -7,11 +7,15 @@ Orchestrator's pane is known, it also sends one short line into that pane
 
 The address is written by `rh resume` from the pane it runs in
 (`.rh/orchestrator.json`): `HERDR_PANE_ID`, `TUIOS_PANE_ID` or `TMUX_PANE`,
-plus the session when that backend needs one. The send command is data, like
-`agents.spawn`: `agents.notify` in env.json, else `backends.<backend>.notify`
-in harnesses.json. A backend with no send primitive (a plain terminal, or a
-detached agent with no recorded pane) leaves the state file as the only signal;
-it is never guessed at, and nothing is typed into a pane we did not address.
+plus the session when that backend needs one. It records the pane of the
+**configured** `agents.backend`, in that backend's own form — a tuios pane is
+stored as the short id its commands accept (`82c565ca`), not as a herdr
+`w…:p…` wrapper — because a host that runs one backend inside another sets both
+environment variables. The send command is data, like `agents.spawn`:
+`agents.notify` in env.json, else `backends.<backend>.notify` in harnesses.json.
+A backend with no send primitive (a plain terminal, or a detached agent with no
+recorded pane) leaves the state file as the only signal; it is never guessed at,
+and nothing is typed into a pane we did not address.
 
 Backend sends, from the docs:
   tmux   `tmux send-keys -t <pane> '<line>' Enter` — typed into the pane, so a
@@ -27,6 +31,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -37,6 +42,7 @@ from . import config, paths
 from .spawn import substitute
 
 SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "nu", "xonsh", "tmux"}
+BACKENDS = ("herdr", "tuios", "tmux")
 
 
 def _now() -> str:
@@ -47,25 +53,49 @@ def address_file(root: Path) -> Path:
     return paths.rh_dir(root) / "orchestrator.json"
 
 
-def detect() -> dict | None:
-    """The backend pane this process runs in, from its own environment."""
-    pane = os.environ.get("HERDR_PANE_ID")
-    if pane:
-        return {
-            "backend": "herdr",
-            "pane": pane,
-            "session": os.environ.get("HERDR_SESSION", ""),
-        }
-    pane = os.environ.get("TUIOS_PANE_ID")
-    if pane:
-        return {
-            "backend": "tuios",
-            "pane": pane,
-            "session": os.environ.get("TUIOS_SESSION", ""),
-        }
-    pane = os.environ.get("TMUX_PANE")
-    if pane:
-        return {"backend": "tmux", "pane": pane, "session": _tmux_session()}
+def _short_tuios(pane: str) -> str:
+    """The id tuios commands address: `82c565ca` from the pane's UUID."""
+    uuid = re.fullmatch(r"[0-9a-f-]{36}", pane.lower())
+    return pane.split("-", 1)[0] if uuid else pane
+
+
+def _detect_one(backend: str) -> dict | None:
+    if backend == "herdr":
+        pane = os.environ.get("HERDR_PANE_ID")
+        if pane:
+            return {
+                "backend": "herdr",
+                "pane": pane,
+                "session": os.environ.get("HERDR_SESSION", ""),
+            }
+    elif backend == "tuios":
+        pane = os.environ.get("TUIOS_PANE_ID")
+        if pane:
+            return {
+                "backend": "tuios",
+                "pane": _short_tuios(pane),
+                "session": os.environ.get("TUIOS_SESSION", ""),
+            }
+    elif backend == "tmux":
+        pane = os.environ.get("TMUX_PANE")
+        if pane:
+            return {"backend": "tmux", "pane": pane, "session": _tmux_session()}
+    return None
+
+
+def detect(backend: str = "") -> dict | None:
+    """The backend pane this process runs in, from its own environment.
+
+    `backend` names the one to look for (the configured `agents.backend`), so a
+    host that sets several ids records the pane its commands can address. Blank
+    tries every backend, in the order the old records used.
+    """
+    backend = (backend or "").strip().lower()
+    order = (backend,) if backend in BACKENDS else BACKENDS
+    for name in order:
+        addr = _detect_one(name)
+        if addr:
+            return addr
     return None
 
 
@@ -85,9 +115,10 @@ def _tmux_session() -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
-def record(root: Path) -> dict | None:
+def record(root: Path, env: dict | None = None) -> dict | None:
     """Write `.rh/orchestrator.json` from the pane `rh resume` runs in."""
-    addr = detect()
+    env = env if env is not None else config.load_env(root)
+    addr = detect(str((env.get("agents") or {}).get("backend") or ""))
     if not addr:
         return None
     addr["recorded"] = _now()
@@ -112,24 +143,26 @@ def clear(root: Path) -> None:
 
 
 def resolve_template(env: dict, backend: str) -> tuple[str, str]:
-    """(notify template, source) — `agents.notify`, else the backend's shipped one."""
+    """(notify template, source) — `agents.notify`, else the configured backend's one."""
     own = str((env.get("agents") or {}).get("notify") or "").strip()
     if own:
         return own, "agents.notify"
-    spec = config.load_backends().get(backend) or {}
+    configured = str((env.get("agents") or {}).get("backend") or "").strip().lower()
+    target = backend or (configured if configured in BACKENDS else "")
+    spec = config.load_backends().get(target) or {}
     shipped = str(spec.get("notify") or "").strip()
-    return shipped, f"backends.{backend}.notify" if shipped else ""
+    return shipped, f"backends.{target}.notify" if shipped else ""
 
 
 def message(rec: dict) -> str:
+    """One line the Orchestrator reads at a glance, not a report."""
     name = str(rec.get("name") or "agent")
     outcome = str(rec.get("outcome") or rec.get("state") or "done")
-    report = str(rec.get("report") or "")
     if outcome == "closed":
         return f"{name} closed with no report (rule 13)."
-    return (
-        f"{name} reported {outcome}" + (f": {report}." if report else ".")
-    )
+    if outcome == "ok":
+        return f"{name} has completed its work."
+    return f"{name} reported {outcome}."
 
 
 def send(root: Path, env: dict, rec: dict) -> dict:
@@ -147,7 +180,7 @@ def send(root: Path, env: dict, rec: dict) -> dict:
             "run it inside the backend pane)",
         }
     backend = str(addr.get("backend") or "")
-    here = detect() or {}
+    here = detect(backend) or {}
     # A detached agent inherited the Orchestrator's pane env; RH_AGENT marks it
     # as the agent, so the inherited pane id is not mistaken for the caller.
     if not os.environ.get("RH_AGENT") and here.get("pane") and here.get("pane") == addr.get("pane"):
@@ -157,6 +190,15 @@ def send(root: Path, env: dict, rec: dict) -> dict:
             "detail": "the Orchestrator is the caller — it already has the record",
         }
     template, source = resolve_template(env, backend)
+    configured = str((env.get("agents") or {}).get("backend") or "").strip().lower()
+    if source.startswith("backends.") and configured in BACKENDS and backend != configured:
+        return {
+            "sent": False,
+            "via": source,
+            "detail": f"the pane is recorded for {backend} but agents.backend is "
+            f"{configured} — re-run `rh resume` inside the {configured} pane so "
+            "the push has an address that backend can reach",
+        }
     if not template:
         return {
             "sent": False,

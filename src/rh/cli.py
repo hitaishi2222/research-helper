@@ -2125,7 +2125,7 @@ def cmd_resume(args, root: Path):
     )
     # Remember this pane so `rh agent done` can push one line back to it. Only
     # now, with a valid argv: a failed exec means the pane is a shell, not an agent.
-    addr = notify_mod.record(root)
+    addr = notify_mod.record(root, env)
     if addr:
         print(
             ui.colorize(
@@ -3448,7 +3448,7 @@ def agent_status(ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = Fa
 @agent_app.command("done", help="record an agent's completion; refuses without a report")
 def agent_done(
     ctx: typer.Context,
-    name: Annotated[str, typer.Argument(help="the agent name, e.g. rh-optics-researcher")],
+    name: Annotated[str, typer.Argument(help="the agent name, e.g. RES-1")],
     report: Annotated[
         str | None,
         typer.Option("--report", help="report path (default: .rh/reports/<name>.md)"),

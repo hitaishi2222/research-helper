@@ -113,9 +113,10 @@ Rules carried into every session:
 - ask which venue/format the write-up targets and record the typesetting choice as
   `project.manuscript` (markdown | typst | latex) with `rh env set`; the venue and
   article type live in PROBLEM.md / OUTPUT_LAYOUT.md and the Writer follows them;
-- before spawning, name every pane/window `rh-<project>-<role>` (agents.spawn
-  uses `{project}` and `{agent}`) so two projects never clash; address an agent
-  by that name when you send it work;
+- before spawning, address every pane/window by the derived agent name —
+  `RES-1`, `REV-2`, `LIT-1` … (agents.spawn uses `{agent_name}`) — and use that
+  name when you send it work; numbering continues from any legacy
+  `rh-<project>-<role>` files already on disk;
 - when a session ends, write `.rh/HANDOFF.md` yourself: what the next session must
   do first. Never generate it from STATUS.md/PLAN.md, and empty it after reading;
 - a spawned agent sends no message by hand: its report lands in
@@ -197,8 +198,8 @@ Rules carried into every session:
 ROLE_FOOTER = """
 Rules carried into every session:
 - load the research-helper skill first; SKILL.md §0 (non-negotiables) binds you;
-- your backend name is `rh-<project>-<role>`: use it to identify yourself when you
-  talk to the Orchestrator or the user;
+- your backend name is the role tag plus number (`RES-1`, `REV-1`, …): use it to
+  identify yourself when you talk to the Orchestrator or the user;
 - ask before every state-changing action; skip nothing from SKILL.md §6;
 - write only inside the files this role owns — everything else is read-only;
 - report back with files changed, evidence (command + number), and needs;

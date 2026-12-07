@@ -215,7 +215,7 @@ def _setup_items(root: Path, env: dict, current: int) -> list[dict]:
         "label": "Set `agents.spawn` when agents open in panes (blank backend = detached process)",
         "status": "pending" if needs_spawn else "ok",
         "ref": "§2",
-        "detail": (f"agents.backend={backend} has no shipped pane template — write the pane command (e.g. tmux new-window -n rh-{{project}}-{{role}} -c {{root}} {{command}})")
+        "detail": (f"agents.backend={backend} has no shipped pane template — write the pane command (e.g. tmux new-window -n {{agent_name}} -c {{root}} {{command}})")
         if needs_spawn else (
             f"backend={backend} · agents.spawn blank: the {backend} template applies"
             if backend != "none" and not spawn_tmpl else f"backend={backend}"
@@ -361,13 +361,13 @@ def build_checklist(root: Path, env: dict | None = None) -> dict:
         "detail": "plan approved / implementation done / critique answered → write the handoff (what to do next, not a STATUS copy), then a fresh session; `rh handoff` shows it, `rh handoff --clear` empties it",
     })
 
-    # Rule 15 — project-scoped pane names.
+    # Rule 15 — tag-scoped pane names.
     items.append({
         "id": "rule-15",
-        "label": "Every pane/window named `rh-<project>-<role>` and addressed by that name",
+        "label": "Every pane/window named by its derived tag (`RES-1`, `REV-1`, `LIT-1` …) and addressed by that name",
         "status": "current",
         "ref": RULE_REFS["pane_names"],
-        "detail": "agents.spawn uses `-n rh-{project}-{agent}`; two projects never share a name — check STATUS.md for the roster",
+        "detail": "agents.spawn uses `{agent_name}`; numbering is per role, never reused, and continues from legacy names — check STATUS.md for the roster",
     })
 
     # Plan approval — gates.user_approves_plan

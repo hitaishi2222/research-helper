@@ -26,17 +26,44 @@ OPEN = "open"
 # rule-13 close of a pane that never reported.
 OUTCOMES = ("ok", "blocked", "failed", "closed")
 
+# Roles are addressed by a short tag in the pane and the state file: RES-1,
+# REV-2, LIT-1. Unknown roles fall back to their first three letters (CODer →
+# COD), so a custom role still gets a readable, unique name.
+ROLE_TAGS = {
+    "orchestrator": "ORC",
+    "literature": "LIT",
+    "researcher": "RES",
+    "reviewer": "REV",
+    "critique": "CRI",
+    "writer": "WRI",
+    "graphiker": "GRF",
+}
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def clean_name(name: str) -> str:
-    """A name is a file stem: lowercase, no separators that escape the dir."""
+    """A role is a lowercase file stem: no separators that escape the dir."""
     return (
         re.sub(r"[^a-z0-9._-]+", "-", (name or "").strip().lower()).strip("-.")
         or "agent"
     )
+
+
+def clean_agent_name(name: str) -> str:
+    """A name is a file stem; the tag keeps its case (`RES-1`)."""
+    return (
+        re.sub(r"[^A-Za-z0-9._-]+", "-", (name or "").strip()).strip("-.")
+        or "agent"
+    )
+
+
+def role_tag(role: str) -> str:
+    """`researcher` → `RES`; an unknown role → its first three letters."""
+    key = clean_name(role)
+    return ROLE_TAGS.get(key) or re.sub(r"[^a-z0-9]", "", key)[:3].upper() or "AGT"
 
 
 def agents_dir(root: Path) -> Path:
@@ -44,15 +71,15 @@ def agents_dir(root: Path) -> Path:
 
 
 def state_file(root: Path, name: str) -> Path:
-    return agents_dir(root) / f"{clean_name(name)}.json"
+    return agents_dir(root) / f"{clean_agent_name(name)}.json"
 
 
 def brief_path(root: Path, name: str) -> Path:
-    return paths.rh_dir(root) / "briefs" / f"{clean_name(name)}.md"
+    return paths.rh_dir(root) / "briefs" / f"{clean_agent_name(name)}.md"
 
 
 def report_path(root: Path, name: str) -> Path:
-    return paths.rh_dir(root) / "reports" / f"{clean_name(name)}.md"
+    return paths.rh_dir(root) / "reports" / f"{clean_agent_name(name)}.md"
 
 
 def names_in_use(root: Path) -> set[str]:
@@ -67,31 +94,63 @@ def names_in_use(root: Path) -> set[str]:
     return {f.stem for f in d.glob("*.json") if f.is_file()}
 
 
+def _next_number(env: dict, role: str, tag: str, used: set[str]) -> int:
+    """One past the highest number this role has ever used in this project.
+
+    Legacy names (`rh-<project>-<role>`, …`-14`) count too, so a project that
+    already ran fourteen researchers continues at RES-15 instead of reusing a
+    number its reports and STATUS.md already mention.
+    """
+    project = slugify(str((env.get("project") or {}).get("name") or "")) or "project"
+    legacy = re.compile(
+        rf"^rh-{re.escape(project)}-{re.escape(clean_name(role))}(?:-(\d+))?$", re.I
+    )
+    highest = 0
+    for name in used:
+        m = re.fullmatch(rf"{tag}-(\d+)", name, re.I)
+        if m:
+            highest = max(highest, int(m.group(1)))
+        m = legacy.match(name)
+        if m:
+            highest = max(highest, int(m.group(1) or 1))
+    return highest + 1
+
+
 def derive_name(root: Path, env: dict, role: str, suffix: str = "") -> str:
-    """`rh-<project>-<role>`, then `-2`, `-3` … when that name is in use.
+    """`RES-1`, `REV-1`, … numbered per role; `--name pilot` → `RES-pilot`.
 
     The suffix is mechanical on purpose: uniqueness must not depend on someone
     remembering to pass `--name`. A `--name` value is used as the suffix when
     given, and still falls back to a number if that exact name is taken.
     """
-    project = slugify(str((env.get("project") or {}).get("name") or "")) or "project"
-    base = f"rh-{project}-{clean_name(role)}"
+    tag = role_tag(role)
     used = names_in_use(root)
+    taken = {name.lower() for name in used}
     if suffix and suffix.strip():
-        forced = f"{base}-{clean_name(suffix)}"
-        if forced not in used:
-            return forced
-        base = forced
-    if base not in used:
-        return base
-    n = 2
-    while f"{base}-{n}" in used:
+        base = f"{tag}-{clean_name(suffix)}"
+        if base.lower() not in taken:
+            return base
+        n = 2
+        while f"{base}-{n}".lower() in taken:
+            n += 1
+        return f"{base}-{n}"
+    n = _next_number(env, role, tag, used)
+    while f"{tag}-{n}".lower() in taken:
         n += 1
-    return f"{base}-{n}"
+    return f"{tag}-{n}"
 
 
 def load(root: Path, name: str) -> dict | None:
     f = state_file(root, name)
+    if not f.is_file():  # `rh agent done res-1` still finds RES-1.json
+        match = [
+            p
+            for p in agents_dir(root).glob("*.json")
+            if p.stem.lower() == clean_agent_name(name).lower()
+        ]
+        if len(match) != 1:
+            return None
+        f = match[0]
     try:
         rec = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -144,7 +203,7 @@ def write_open(
     """Record a freshly opened agent. Called by `rh spawn` after it opens."""
     stamp = now_iso()
     rec = {
-        "name": clean_name(name),
+        "name": clean_agent_name(name),
         "role": role,
         "state": OPEN,
         "outcome": "",
@@ -185,9 +244,9 @@ def mark_done(
     rec = load(root, name)
     if rec is None:
         raise ValueError(
-            f"no agent named {clean_name(name)!r} — `rh agent status` lists what is open"
+            f"no agent named {clean_agent_name(name)!r} — `rh agent status` lists what is open"
         )
-    path = report or rec.get("report") or str(report_path(root, clean_name(name)))
+    path = report or rec.get("report") or str(report_path(root, str(rec["name"])))
     target = _resolve(root, str(path))
     if outcome != "closed":
         if not target.is_file():

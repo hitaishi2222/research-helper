@@ -9,9 +9,9 @@ code drives `rh resume` (orchestrator, in this terminal) and `rh spawn <role>`.
 Placeholders understood in a command template:
 
   {role} {agent}    role name (aliases)
-  {agent_name}      the unique agent name (`rh-<project>-<role>`, `-2` on collision) —
-                    use it for the pane/window name so a second agent of one role
-                    gets its own pane; `{role}` stays the bare role
+  {agent_name}      the unique agent name (`RES-1`, `REV-2`, `LIT-1` …) — use it
+                    for the pane/window name so a second agent of one role gets
+                    its own pane; `{role}` stays the bare role
   {prompt}          the launch message (one line: read the brief and execute it)
   {prompt_file}     path of the prompt file written under `.rh/`
   {agent_file}      path of `.rh/agents/<role>.md` — use it in the CLI's
@@ -20,8 +20,8 @@ Placeholders understood in a command template:
   {agent_file_contents}  contents of `.rh/agents/<role>.md` inline (for harnesses
                     that take the text, not a path)
   {root} {name}     project root, project name (from .rh/env.json)
-  {project}         project-name slug for pane/window names, so two projects
-                    never fight over `rh-<role>` (`rh-{project}-{agent}`)
+  {project}         project-name slug, for a hand-written pane template that
+                    wants `rh-{project}-{agent}` instead of `{agent_name}`
   {provider} {model} {thinking}   from `agents.roles.<role>`
   {skills}          comma-joined `agents.skills`
   {skills:list}     ONE token per skill, no flag attached (bare token only; for
@@ -110,12 +110,12 @@ def substitute(
 
 
 def project_slug(env: dict) -> str:
-    """Short project name for backend pane/window names (`rh-<project>-<role>`)."""
+    """Short project name for a hand-written pane/window template."""
     return slugify(str((env.get("project") or {}).get("name") or ""))
 
 
 def derive_name(root: Path, env: dict, role: str, suffix: str = "") -> str:
-    """The unique agent name: `rh-<project>-<role>`, then `-2`, `-3` … if taken."""
+    """The unique agent name: `RES-1`, `REV-1`, …, numbered per role."""
     return agentstate.derive_name(root, env, role, suffix)
 
 
@@ -614,7 +614,7 @@ def build_role_prompt(
     spec = role_spec(env, role)
     skills = skills_for(env)
     project_name = (env.get("project") or {}).get("name") or "untitled"
-    pane_name = agent_name or f"rh-{project_slug(env)}-{role}"
+    pane_name = agent_name or agentstate.derive_name(root, env, role)
     report_rel = f"{paths.RH_DIR}/reports/{pane_name}.md"
     current = store.current_phase()
     gate = config.phase_gate(root, env)

@@ -36,6 +36,8 @@ File location: `<root>/.rh/agents/<role>.md` (lowercase). Uppercase names
 
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 from . import __version__, paths
@@ -114,9 +116,10 @@ Rules carried into every session:
   `project.manuscript` (markdown | typst | latex) with `rh env set`; the venue and
   article type live in PROBLEM.md / OUTPUT_LAYOUT.md and the Writer follows them;
 - before spawning, address every pane/window by the derived agent name —
-  `RES-1`, `REV-2`, `LIT-1` … (agents.spawn uses `{agent_name}`) — and use that
-  name when you send it work; numbering continues from any legacy
-  `rh-<project>-<role>` files already on disk;
+  `rh-<project>-RES-1`, `rh-<project>-REV-2`, … (agents.spawn uses `{agent_name}`) —
+  and use that name when you send it work; the project prefix keeps two projects
+  from sharing a pane name, and numbering continues from any earlier
+  `RES-1` / `rh-<project>-<role>` files already on disk;
 - when a session ends, write `.rh/HANDOFF.md` yourself: what the next session must
   do first. Never generate it from STATUS.md/PLAN.md, and empty it after reading;
 - a spawned agent sends no message by hand: its report lands in
@@ -185,21 +188,41 @@ Rules carried into every session:
 - never probe for a tool and never install one. If the picture really needs a tool
   the record does not have, ask the Orchestrator: installing is the user's decision,
   an ask-first action, and the record gains the tool only after they agree;
-- the workflow diagram is authored, not generated: the plan's steps, their
-  dependencies and where the project stands now. Write `.rh/workflow.drawio` with
-  the drawio-design skill when `rh workflow --tools` shows drawio, else
-  `.rh/workflow.mmd`; `rh workflow` exports the drawio source to
-  `.rh/workflow.png`;
 - a figure that shows a claim is evidence like any number: it links to its
   script and its data file (`rh data add`), or it does not exist.
+
+The workflow chart — readable without `PLAN.md`:
+
+`.rh/workflow.drawio` (or `.rh/workflow.mmd` when drawio is unavailable) is not a
+task list in boxes. It answers "what happens, in what order, and where are we
+now" for someone who has never opened the plan. Write it with the drawio-design
+skill when `rh workflow --tools` shows drawio; `rh workflow` exports it to
+`.rh/workflow.png`.
+
+- Label every node with the work in plain words: a verb and its object ("Fit the
+dispersion curve", "Screen 200 cells", "Ask the user to approve the plan"). A
+task id is a small secondary tag at most ("Fit the dispersion curve · S07"); an
+id alone ("S02", "G01") is never a label.
+- Name lanes, columns and groups by what happens there in words ("Literature",
+"Simulation", "Fabrication", "Writing"), not by phase number alone.
+- An arrow is a dependency; write the condition on a branch ("if RMSE < target",
+"user approves", "failed → retry") so nothing has to be guessed.
+- Show the reading path: start, the current step as one clear highlight, and the
+end. Group parallel work, and put retries or exceptions on their own lane.
+- Add a written legend for every colour, shape and line style that carries
+meaning; no unexplained decoration. Keep it to roughly 15 nodes — split a larger
+plan into an overview plus a detail chart.
+- Title the chart with the project's question, not "Workflow". Remove crossings
+and unexplained abbreviations; a chart that needs the plan beside it has failed.
 """
 
 
 ROLE_FOOTER = """
 Rules carried into every session:
 - load the research-helper skill first; SKILL.md §0 (non-negotiables) binds you;
-- your backend name is the role tag plus number (`RES-1`, `REV-1`, …): use it to
-  identify yourself when you talk to the Orchestrator or the user;
+- your backend name is the derived project-scoped tag
+  (`rh-<project>-RES-1`, `rh-<project>-REV-1`, …): use it to identify yourself
+  when you talk to the Orchestrator or the user;
 - ask before every state-changing action; skip nothing from SKILL.md §6;
 - write only inside the files this role owns — everything else is read-only;
 - report back with files changed, evidence (command + number), and needs;
@@ -359,6 +382,82 @@ def list_roles(root: Path) -> list[str]:
 # populated starter; a file the Orchestrator has edited is left alone.
 _STUB_MARK = "Role: <what this agent is for"
 
+# sha256 of the role files 0.2.6 generated. A file whose bytes still match one of
+# these was never edited, so `rh init --force` may refresh it for the running
+# version; a file with any user line has a different digest and is kept. Hashes
+# cover exact shipped content only — never a file a user could have touched.
+PRISTINE_0_2_6 = {
+    "orchestrator": "d1cb694abee7f0162b7df81be0ddb9e1422b5110e668fe3359caaecf9bb69703",
+    "literature": "df217d449cda3bd47388a885846c4ce993b26c64baa04e19dd8339d14e84068a",
+    "researcher": "b5ae36780ad76fe36137e37bba97c5a20fc8483187462c72ae9a85298b99eae5",
+    "reviewer": "674f9a081a3e2e49bb4a065f2737367eb00b6fd10fc6af8031c749dfd0781faf",
+    "critique": "fb3569b21f8d5aeef222a10acfff82c3feb015aa3ae3037c8394490b784bec0a",
+    "writer": "e978869491c517cf0b8161f8885292d431faa8efab84924d4df32b57c965c3db",
+    "graphiker": "1d8a6f37a26629a493e3eb0442d390f67869e274f17aeb9f154e5f5c7c909cb4",
+}
+
+# `.rh/agent-scaffolds.json`: digest of the file this version wrote, so a
+# later release can tell an untouched generated file from a tailored one. It
+# lives beside `agents/`, not inside it, so agent globs never see it.
+MANIFEST = "agent-scaffolds.json"
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _manifest_path(root: Path) -> Path:
+    return paths.rh_dir(root) / MANIFEST
+
+
+def _read_manifest(root: Path) -> dict[str, str]:
+    try:
+        data = json.loads(_manifest_path(root).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+
+
+def _write_manifest(root: Path, manifest: dict[str, str]) -> None:
+    path = _manifest_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _file_digest(p: Path) -> str:
+    try:
+        return hashlib.sha256(p.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def _is_generated(p: Path, role: str, manifest: dict[str, str]) -> bool:
+    """True only for a generated file nobody edited: manifest, or 0.2.6 bytes."""
+    digest = _file_digest(p)
+    return bool(digest) and digest in (manifest.get(role), PRISTINE_0_2_6.get(role))
+
+
+GRAPHIKER_CHART_MARK = "The workflow chart — readable without"
+
+
+def _graphiker_chart_section() -> str:
+    """The reader-facing workflow-chart block from the current Graphiker starter."""
+    text = default_content("graphiker")
+    start = text.index(GRAPHIKER_CHART_MARK)
+    end = text.index("\n\nRules carried into every session:", start)
+    return text[start:end].rstrip() + "\n"
+
+
+def _add_graphiker_chart(p: Path) -> bool:
+    """Append the chart block to a tailored Graphiker file that predates it."""
+    try:
+        text = p.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    if GRAPHIKER_CHART_MARK in text:
+        return False
+    return True
+
 
 def _is_old_stub(p: Path) -> bool:
     try:
@@ -367,15 +466,46 @@ def _is_old_stub(p: Path) -> bool:
         return False
 
 
-def write_all(root: Path) -> list[Path]:
+def write_all(root: Path, refresh: bool = False) -> list[Path]:
+    """Create missing starter roles; with `refresh`, update untouched generated ones.
+
+    A tailored file is never rewritten: only a missing file, a pre-0.1.5 blank
+    stub, or bytes that still match a generated version is replaced. That makes
+    `rh init --force` an upgrade for the role prompts without losing project
+    edits.
+    """
     d = agents_dir(root)
     d.mkdir(parents=True, exist_ok=True)
+    manifest = _read_manifest(root)
     written: list[Path] = []
     for role in STARTER_ROLES:
         p = role_file(root, role)
-        if not p.exists() or _is_old_stub(p):
-            p.write_text(default_content(role), encoding="utf-8")
+        content = default_content(role)
+        replace = (
+            not p.exists()
+            or _is_old_stub(p)
+            or (p.exists() and _file_digest(p) == _digest(content))
+            or (refresh and _is_generated(p, role, manifest))
+        )
+        if replace:
+            if p.exists() and p.read_text(encoding="utf-8") != content:
+                paths.backup_file(root, p)
+                p.write_text(content, encoding="utf-8")
+                written.append(p)
+            elif not p.exists():
+                p.write_text(content, encoding="utf-8")
+                written.append(p)
+            manifest[role] = _digest(content)
+        elif refresh and role == "graphiker" and _add_graphiker_chart(p):
+            # Additive only: a tailored Graphiker keeps every line and gains the
+            # reader-facing chart rules this release introduced.
+            paths.backup_file(root, p)
+            with p.open("a", encoding="utf-8") as handle:
+                handle.write("\n" + _graphiker_chart_section())
             written.append(p)
+        elif role not in manifest and _file_digest(p) == _digest(content):
+            manifest[role] = _digest(content)
+    _write_manifest(root, manifest)
     return written
 
 
@@ -383,8 +513,12 @@ def write_one(root: Path, role: str) -> Path:
     d = agents_dir(root)
     d.mkdir(parents=True, exist_ok=True)
     p = role_file(root, role)
+    content = default_content(role)
     if not p.exists() or _is_old_stub(p):
-        p.write_text(default_content(role), encoding="utf-8")
+        p.write_text(content, encoding="utf-8")
+        manifest = _read_manifest(root)
+        manifest[role] = _digest(content)
+        _write_manifest(root, manifest)
     return p
 
 

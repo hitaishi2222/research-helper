@@ -233,11 +233,15 @@ def _setup_items(root: Path, env: dict, current: int) -> list[dict]:
     else:
         wf_status, wf_detail = "pending", (
             "author .rh/workflow.drawio with the drawio-design skill when `rh workflow --tools` "
-            "shows drawio, else .rh/workflow.mmd (PLAN.md step DAG)"
+            "shows drawio, else .rh/workflow.mmd: plain-language step labels (no bare task ids), "
+            "phase lanes, conditional arrows, the current step and a written legend"
         )
     items.append({
         "id": "setup-workflow",
-        "label": "Author `.rh/workflow.drawio` (or `.rh/workflow.mmd`) once the plan is approved",
+        "label": (
+            "Author a readable `.rh/workflow.drawio` (or `.rh/workflow.mmd`) once the plan "
+            "is approved — a stranger can follow it without PLAN.md"
+        ),
         "status": wf_status,
         "ref": "§10.1",
         "detail": wf_detail,
@@ -361,13 +365,13 @@ def build_checklist(root: Path, env: dict | None = None) -> dict:
         "detail": "plan approved / implementation done / critique answered → write the handoff (what to do next, not a STATUS copy), then a fresh session; `rh handoff` shows it, `rh handoff --clear` empties it",
     })
 
-    # Rule 15 — tag-scoped pane names.
+    # Rule 15 — project-scoped pane names.
     items.append({
         "id": "rule-15",
-        "label": "Every pane/window named by its derived tag (`RES-1`, `REV-1`, `LIT-1` …) and addressed by that name",
+        "label": "Every pane/window named by its derived project-scoped tag (`rh-<project>-RES-1`, `rh-<project>-REV-1`, …) and addressed by that name",
         "status": "current",
         "ref": RULE_REFS["pane_names"],
-        "detail": "agents.spawn uses `{agent_name}`; numbering is per role, never reused, and continues from legacy names — check STATUS.md for the roster",
+        "detail": "agents.spawn uses `{agent_name}`; the project prefix prevents clashes and numbering is per role, never reused, and continues from earlier names — check STATUS.md for the roster",
     })
 
     # Plan approval — gates.user_approves_plan

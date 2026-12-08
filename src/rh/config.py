@@ -101,7 +101,7 @@ ENV_SCHEMA: list[tuple[str, str, tuple, str]] = [
         "agents.commands.default",
         "str",
         (),
-        "launch command used for any role without its own; placeholders {model} {thinking} {skills} {prompt} {agent_file} — written by the user/Orchestrator, never invented by rh",
+        "launch command used for any role without its own; placeholders {model} {thinking} {skills} {skills:list} {prompt} {agent_file} {agent_name} — written by the user/Orchestrator, never invented by rh; Pi discovers ~/.agents/skills itself, so no bare `--skill` name",
     ),
     (
         "agents.commands.orchestrator",
@@ -761,6 +761,61 @@ def apply_harness(env: dict, name: str) -> bool:
         if not str(commands.get(role) or "").strip():
             commands[role] = template
     return True
+
+
+def refresh_harness(env: dict, name: str) -> list[str]:
+    """Replace shipped commands the user never edited with the current template.
+
+    A command that still equals a `legacy_commands` entry from `harnesses.json`
+    is ours, not the user's, so an upgrade may fix it (the 0.2.7 pi template
+    dropped a bare `--skill {skills}` that Pi read as a relative path). A
+    hand-written command never matches and is never touched. Returns the roles
+    whose command was refreshed.
+    """
+    refreshed = legacy_harness_roles(env, name)
+    spec = load_harnesses().get((name or "").strip().lower())
+    if not refreshed or not isinstance(spec, dict):
+        return []
+    commands = (env.get("agents") or {}).get("commands")
+    if not isinstance(commands, dict):
+        return []
+    shipped = spec.get("commands") or {}
+    fallback = str(shipped.get("default") or "").strip()
+    for role in refreshed:
+        template = str(shipped.get(role) or fallback).strip()
+        if template:
+            commands[role] = template
+    return refreshed
+
+
+def legacy_harness_roles(env: dict, name: str) -> list[str]:
+    """Roles whose command still equals a shipped template this release replaced."""
+    spec = load_harnesses().get((name or "").strip().lower())
+    if not isinstance(spec, dict):
+        return []
+    legacy = {
+        str(t).strip() for t in (spec.get("legacy_commands") or []) if str(t).strip()
+    }
+    commands = (env.get("agents") or {}).get("commands")
+    if not legacy or not isinstance(commands, dict):
+        return []
+    shipped = spec.get("commands") or {}
+    fallback = str(shipped.get("default") or "").strip()
+    return [
+        role
+        for role, command in commands.items()
+        if str(command or "").strip() in legacy
+        and str(shipped.get(role) or fallback).strip()
+    ]
+
+
+def harness_auto_skills(binary: str) -> bool:
+    """True when the named CLI discovers skills itself, so no `--skill` is needed."""
+    binary = (binary or "").strip().lower()
+    for spec in load_harnesses().values():
+        if str(spec.get("cli") or "").strip().lower() == binary:
+            return bool(spec.get("skills_discovered"))
+    return False
 
 
 def config_complete(env: dict) -> bool:

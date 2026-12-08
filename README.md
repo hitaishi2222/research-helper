@@ -58,7 +58,7 @@ nothing else to download.
 ```bash
 rh init                          # in the project directory; rich wizard with detected options (Enter keep, Tab next, s skip, q finish)
 rh init --dry-run                # preview without writing anything, not even the prompt files
-rh init --force                  # archive a copy of env.json/tasks.json to .rh/.bak/ before writing
+rh init --force                  # upgrade here: archive config/board, refresh untouched role files and shipped commands
 rh init --clean                   # archive the whole .rh/ (event logs, notes) then recreate it
 rh env set agents.count=2 agents.backend=tmux agents.cli=pi \
   agents.skills=research-helper,crw literature.search=crw \
@@ -77,13 +77,24 @@ The Orchestrator (your agent) interviews you for the environment and writes
 writes your role files and `.rh/CHECKLIST.md` — the Orchestrator's to-do list.
 A tool on `PATH` does not mean this project should use it.
 
+### Upgrading an existing project
+
+1. upgrade the CLI (`uv tool upgrade rh-cli`, or your installer);
+2. `rh init --force` — archives `.rh/env.json` and `.rh/tasks.json`, adds new
+   config keys, refreshes generated role files nobody edited and shipped launch
+   commands that still match an old template, and keeps tailored role files,
+   notes, logs, tasks and every result;
+3. `rh skill install --force` when `rh init --force` reports the installed skill
+   is older than the build;
+4. `rh doctor`, then record the new version in `.rh/ENVIRONMENT.md`.
+
 ---
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `rh init [--force] [--clean] [--dry-run]` | create the `.rh/` workspace **here** — `env.json`, `.rh/agents/*.md`, `.rh/CHECKLIST.md`, an empty `.rh/HANDOFF.md` — non-destructively (archives before writing or removing); the project name is the directory, changeable with `rh env set project.name=` |
+| `rh init [--force] [--clean] [--dry-run]` | create the `.rh/` workspace **here** — `env.json`, `.rh/agents/*.md`, `.rh/CHECKLIST.md`, an empty `.rh/HANDOFF.md` — non-destructively (archives before writing or removing); `--force` also upgrades generated role files and shipped launch commands without touching tailored files or project data; the project name is the directory, changeable with `rh env set project.name=` |
 | `rh env show` | print config as a table + `.rh/ENVIRONMENT.md` notes, validate |
 | `rh env set KEY=VALUE ...` | set any key from the §2 schema (`rh env list`) |
 | `rh env list` | every settable key, type, choices, help |
@@ -141,19 +152,21 @@ rh resume            # → pi --model glm-5 --thinking high --append-system-prom
 rh spawn researcher "read S07 and implement it"
 ```
 
-Placeholders: `{role} {agent} {agent_name} {prompt} {prompt_file} {root} {name} {project}
-{provider} {model} {thinking} {skills}`, plus `{command}` in `agents.spawn`. A template
-that omits `{model}`/`{thinking}`/`{skills}` still runs — `rh` warns that your env.json
-is not being honoured instead of guessing a flag.
+Placeholders: `{role} {agent} {agent_name} {prompt} {prompt_file} {agent_file}
+{agent_file_contents} {root} {name} {project} {provider} {model} {thinking} {skills}
+{skills:list}`, plus `{command}` in `agents.spawn`. A template that omits
+`{model}`/`{thinking}`/`{skills}` still runs — `rh` warns that your env.json is not
+being honoured instead of guessing a flag.
 
-`{agent_name}` is the unique agent name: a role tag plus a per-role number — `RES-1`,
-`REV-1`, `LIT-1`, `CRI-1`, `WRI-1`, `GRF-1` (a custom role uses its first three
-letters). The number continues from any legacy `rh-<project>-<role>` files already on
-disk and is never reused, so two agents of one role never share a pane, a brief or a
-report. `--name pilot` only forces a suffix (`RES-pilot`). `rh spawn` writes the
-whole prompt to `.rh/briefs/<agent_name>.md` and
-launches with one line (``Read .rh/briefs/<agent_name>.md and execute it.``); the agent
-writes `.rh/reports/<agent_name>.md` and finishes with `rh agent done <agent_name>`.
+`{agent_name}` is the unique agent name: a project-scoped tag plus a per-role number —
+`rh-<project>-RES-1`, `-REV-1`, `-LIT-1`, `-CRI-1`, `-WRI-1`, `-GRF-1` (a custom role
+uses its first three letters). The project prefix keeps two projects from sharing a
+pane name, and the number continues from earlier `RES-<n>` / `rh-<project>-<role>`
+files on disk and is never reused, so two agents of one role never share a pane, a
+brief or a report. `--name pilot` only forces a suffix (`…-RES-pilot`). `rh spawn`
+writes the whole prompt to `.rh/briefs/<agent_name>.md` and launches with one line
+(``Read .rh/briefs/<agent_name>.md and execute it.``); the agent writes
+`.rh/reports/<agent_name>.md` and finishes with `rh agent done <agent_name>`.
 
 The state file (`.rh/agents/<name>.json`) is the signal of record — `rh agent status`
 and `rh agent wait` read it. When `rh resume` ran inside a backend pane it records that
@@ -161,12 +174,19 @@ address in `.rh/orchestrator.json` — the configured backend's own id form, so 
 tuios pane is stored as the short id its commands accept, not as a herdr wrapper —
 and `rh agent done` also **pushes one line into the Orchestrator's pane** through the
 backend's own primitive: `tmux send-keys`, `tuios send-agent-message` (mail, nothing
-typed), or `herdr agent prompt`. The line says `RES-1 has completed its work.` The
-push command is `agents.notify` in `.rh/env.json`, defaulting to the configured
-backend's entry in `harnesses.json`; with no recorded pane, or a failed send, the
-state file is still the truth. A shell in the recorded tmux pane is refused rather
-than typed into. `{project}` and `{role}` are still there if you want to build names
-yourself — but a hand-built name collides on the second agent, and `rh` warns about it.
+typed), or `herdr agent prompt`. The line says
+`rh-<project>-RES-1 has completed its work.` The push command is `agents.notify` in
+`.rh/env.json`, defaulting to the configured backend's entry in `harnesses.json`;
+with no recorded pane, or a failed send, the state file is still the truth. A shell
+in the recorded tmux pane is refused rather than typed into. `{project}` and `{role}`
+are still there if you want to build names yourself — but a hand-built name collides
+on the second agent, and `rh` warns about it.
+
+Pi discovers skills under `~/.agents/skills` (that is where `rh skill install` puts
+the bundled one), so no `--skill` flag is needed. Pi reads `--skill` as a **path**: a
+bare name resolves under the project root and produces a `skill path does not exist`
+warning. A harness that needs explicit tokens gets its own flag; `{skills:list}`
+expands to one token per skill.
 
 **Pane backends are data, not flags you have to know.** `agents.backend` picks
 one, and `rh spawn` resolves the pane command in this order:

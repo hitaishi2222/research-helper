@@ -9,9 +9,10 @@ code drives `rh resume` (orchestrator, in this terminal) and `rh spawn <role>`.
 Placeholders understood in a command template:
 
   {role} {agent}    role name (aliases)
-  {agent_name}      the unique agent name (`RES-1`, `REV-2`, `LIT-1` …) — use it
-                    for the pane/window name so a second agent of one role gets
-                    its own pane; `{role}` stays the bare role
+  {agent_name}      the unique agent name (`rh-<project>-RES-1`,
+                    `rh-<project>-REV-2`, …) — use it for the pane/window name so
+                    two agents of one role get their own pane and two projects
+                    never collide; `{role}` stays the bare role
   {prompt}          the launch message (one line: read the brief and execute it)
   {prompt_file}     path of the prompt file written under `.rh/`
   {agent_file}      path of `.rh/agents/<role>.md` — use it in the CLI's
@@ -24,9 +25,9 @@ Placeholders understood in a command template:
                     wants `rh-{project}-{agent}` instead of `{agent_name}`
   {provider} {model} {thinking}   from `agents.roles.<role>`
   {skills}          comma-joined `agents.skills`
-  {skills:list}     ONE token per skill, no flag attached (bare token only; for
-                    harnesses whose flag takes a JSON/list arg — pair with the
-                    harness's list flag yourself, e.g. --skills={skills:list})
+  {skills:list}     one bare token per skill, no flag attached (for a flag that
+                    takes several values on one line); `{skills}` is the comma-
+                    joined form for a flag that takes a list
 
 `agents.spawn` additionally gets `{command}` — the launch command, shell-quoted.
 
@@ -115,7 +116,7 @@ def project_slug(env: dict) -> str:
 
 
 def derive_name(root: Path, env: dict, role: str, suffix: str = "") -> str:
-    """The unique agent name: `RES-1`, `REV-1`, …, numbered per role."""
+    """The unique agent name: `rh-<project>-RES-1`, `rh-<project>-REV-1`, …."""
     return agentstate.derive_name(root, env, role, suffix)
 
 
@@ -258,10 +259,8 @@ def launch_plan(
     }
     argv: list[str] = []
     # Named whole-token expansions that produce 0+ argv elements:
-    #   {skills:list} → ONE token per skill (for `--skill a --skill b` style flags,
-    #   written as `--skill {skills:list}` with the flag repeated by the template;
-    #   a template that writes the flag once gets a single expansion token list).
-    # Plain {skills} stays comma-joined for backwards compatibility.
+    #   {skills:list} → ONE bare token per skill (for a flag that takes several
+    #   values on one line). Plain {skills} stays comma-joined for a list flag.
     for tok in tokens:
         if tok == "{skills:list}":
             if not skills:
@@ -294,11 +293,18 @@ def launch_plan(
         )
     if spec["thinking"] and "{thinking}" not in template:
         notes.append(f"thinking {spec['thinking']} is NOT passed — add it to {source}")
-    if skills and "{skills}" not in template and role != "orchestrator":
-        # the orchestrator deliberately sees every skill — it assigns them
+    auto_skills = config.harness_auto_skills(tokens[0] if tokens else cli)
+    if (
+        skills
+        and "{skills}" not in template
+        and role != "orchestrator"
+        and not auto_skills
+    ):
+        # the orchestrator deliberately sees every skill — it assigns them; a
+        # harness that discovers skills itself needs no CLI flag
         notes.append(
             f"skills {', '.join(skills)} are in the prompt but not restricted at the CLI — "
-            f"add the harness flag to {source} (e.g. one `--skill` per name, expanded from {{skills}})"
+            f"add the harness flag to {source} (e.g. one `--skill` per name, expanded from {{skills:list}})"
         )
     if "{agent_file}" not in template:
         notes.append(

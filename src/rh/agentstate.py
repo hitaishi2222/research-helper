@@ -26,9 +26,10 @@ OPEN = "open"
 # rule-13 close of a pane that never reported.
 OUTCOMES = ("ok", "blocked", "failed", "closed")
 
-# Roles are addressed by a short tag in the pane and the state file: RES-1,
-# REV-2, LIT-1. Unknown roles fall back to their first three letters (CODer →
-# COD), so a custom role still gets a readable, unique name.
+# Roles are addressed by a short tag in the pane and the state file:
+# rh-<project>-RES-1, rh-<project>-REV-2. The project prefix keeps two projects
+# running at once from sharing a pane name. Unknown roles fall back to their
+# first three letters (coder → COD).
 ROLE_TAGS = {
     "orchestrator": "ORC",
     "literature": "LIT",
@@ -94,40 +95,51 @@ def names_in_use(root: Path) -> set[str]:
     return {f.stem for f in d.glob("*.json") if f.is_file()}
 
 
+def name_prefix(env: dict) -> str:
+    """`rh-<project>-`, the part that keeps two projects out of each other's panes."""
+    project = slugify(str((env.get("project") or {}).get("name") or "")) or "project"
+    return f"rh-{project}-"
+
+
 def _next_number(env: dict, role: str, tag: str, used: set[str]) -> int:
     """One past the highest number this role has ever used in this project.
 
-    Legacy names (`rh-<project>-<role>`, …`-14`) count too, so a project that
-    already ran fourteen researchers continues at RES-15 instead of reusing a
-    number its reports and STATUS.md already mention.
+    Three name shapes count: the current `rh-<project>-RES-14`, the 0.2.6 short
+    `RES-14`, and the pre-0.2.6 `rh-<project>-researcher-14` (or unnumbered).
+    A project that already ran fourteen researchers continues at 15 instead of
+    reusing a number its reports and STATUS.md already mention.
     """
-    project = slugify(str((env.get("project") or {}).get("name") or "")) or "project"
+    prefix = name_prefix(env)
+    current = re.compile(
+        rf"^(?:{re.escape(prefix)})?{re.escape(tag)}(?:-(\d+))?$", re.I
+    )
     legacy = re.compile(
-        rf"^rh-{re.escape(project)}-{re.escape(clean_name(role))}(?:-(\d+))?$", re.I
+        rf"^{re.escape(prefix)}{re.escape(clean_name(role))}(?:-(\d+))?$", re.I
     )
     highest = 0
     for name in used:
-        m = re.fullmatch(rf"{tag}-(\d+)", name, re.I)
+        m = current.fullmatch(name)
         if m:
-            highest = max(highest, int(m.group(1)))
-        m = legacy.match(name)
+            highest = max(highest, int(m.group(1) or 1))
+        m = legacy.fullmatch(name)
         if m:
             highest = max(highest, int(m.group(1) or 1))
     return highest + 1
 
 
 def derive_name(root: Path, env: dict, role: str, suffix: str = "") -> str:
-    """`RES-1`, `REV-1`, … numbered per role; `--name pilot` → `RES-pilot`.
+    """`rh-<project>-RES-1`, numbered per role; `--name pilot` → `…-RES-pilot`.
 
     The suffix is mechanical on purpose: uniqueness must not depend on someone
     remembering to pass `--name`. A `--name` value is used as the suffix when
     given, and still falls back to a number if that exact name is taken.
     """
     tag = role_tag(role)
+    base = f"{name_prefix(env)}{tag}"
     used = names_in_use(root)
     taken = {name.lower() for name in used}
     if suffix and suffix.strip():
-        base = f"{tag}-{clean_name(suffix)}"
+        base = f"{base}-{clean_name(suffix)}"
         if base.lower() not in taken:
             return base
         n = 2
@@ -135,9 +147,9 @@ def derive_name(root: Path, env: dict, role: str, suffix: str = "") -> str:
             n += 1
         return f"{base}-{n}"
     n = _next_number(env, role, tag, used)
-    while f"{tag}-{n}".lower() in taken:
+    while f"{base}-{n}".lower() in taken:
         n += 1
-    return f"{tag}-{n}"
+    return f"{base}-{n}"
 
 
 def load(root: Path, name: str) -> dict | None:

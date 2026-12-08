@@ -93,6 +93,34 @@ def check(root: Path, env: dict | None = None) -> dict:
         has_prompt = "{prompt}" in tmpl or "{prompt_file}" in tmpl
         add(f"commands.{role}.placeholders", has_agent and has_prompt,
             f"{role}: has agent_file={has_agent} prompt={has_prompt}")
+        # Pi (and any harness that discovers skills itself) reads `--skill` as a
+        # path: a bare name resolves under the project root and warns. The 0.2.7
+        # template dropped it; an old env.json is repaired by `rh init --force`.
+        if config.harness_auto_skills(first) and "--skill" in tmpl:
+            toks = shlex.split(tmpl)
+            bare = any(
+                tok == "{skills}"
+                or (
+                    i > 0
+                    and toks[i - 1] == "--skill"
+                    and "{" not in tok
+                    and "/" not in tok
+                    and not tok.startswith("~")
+                )
+                for i, tok in enumerate(toks)
+            )
+            if bare:
+                c.append({
+                    "id": f"commands.{role}.skill-path",
+                    "ok": True,
+                    "warn": True,
+                    "detail": (
+                        f"{role}: `--skill` gets a name, not a path — Pi resolves it "
+                        "under the project root and warns. Pi discovers skills under "
+                        "~/.agents/skills; drop the flag, or run `rh init --force` "
+                        "to repair the shipped template"
+                    ),
+                })
         command_roles.add(role)
 
     # role files: a role with a launch command or a configured model must have

@@ -14,6 +14,6 @@ rh env set \
   agents.split=vertical \
   "agents.roles.orchestrator={\"provider\":\"pi\",\"model\":\"$MODEL\",\"thinking\":\"$THINKING\"}" \
   "agents.commands.orchestrator=pi --model {model} --thinking {thinking} --append-system-prompt {agent_file} {prompt}" \
-  "agents.commands.default=pi --model {model} --thinking {thinking} --skill {skills} --append-system-prompt {agent_file} {prompt}" \
+  "agents.commands.default=pi --model {model} --thinking {thinking} --append-system-prompt {agent_file} {prompt}" \
   'agents.spawn=tmux new-window -n {agent_name} -c {root} {command}'
 rh doctor

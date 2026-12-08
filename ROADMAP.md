@@ -183,6 +183,27 @@ C6 in `oam_scg`: a completion push that could not find its pane in tuios, and
 - [x] agent lookup is case-insensitive; brief, report and state paths keep the
       tag's case so the file named in the prompt is the file `rh agent done` reads
 
+## v0.2.7 — Names stay unique, the skill stays lean, upgrades stay safe ✅
+
+The four items in `ISSUES.md`, checked against the CLI rather than a changelog:
+
+- [x] agent names keep the project prefix and change only the agent part:
+      `rh-<project>-RES-1`, `rh-<project>-REV-2` …; the 0.2.6 short `RES-1` files
+      and the older `rh-<project>-<role>` files both continue the numbering
+- [x] Pi's shipped template no longer passes a bare skill name to `--skill`
+      (Pi reads it as a path relative to the project root, which produced
+      `skill path does not exist`); skills come from Pi's own discovery, and
+      `rh doctor` warns about an old template
+- [x] `rh init --force` is a real upgrade: it adds new config keys, refreshes
+      generated role files nobody edited and shipped launch commands that still
+      match an old template, archives before writing, and keeps tailored files,
+      notes, logs, tasks and results; a tailored Graphiker gains the chart block
+- [x] the Graphiker's workflow chart is a reader-facing diagram: plain-language
+      node labels, phase lanes, conditional arrows, the current step and a
+      written legend, with task ids only as secondary tags
+- [x] `SKILL.md` is ~22% smaller by bytes and ~55% fewer lines, with every rule,
+      phase gate, artifact contract and command row intact
+
 ## v0.3 — Orchestration
 
 The CLI now both prepares and opens the harness: `rh resume` runs the Orchestrator

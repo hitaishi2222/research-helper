@@ -72,6 +72,18 @@ def with_root(fn):
     return wrapper
 
 
+def _installed_skill_stale() -> bool:
+    """True when the default installed skill exists and differs from this build."""
+    from importlib import resources
+
+    dest = Path.home() / ".agents" / "skills" / "research-helper" / "SKILL.md"
+    try:
+        src = resources.files("rh").joinpath("skills", "research-helper", "SKILL.md")
+        return dest.is_file() and dest.read_bytes() != src.read_bytes()
+    except (OSError, AttributeError):
+        return False
+
+
 @with_root
 def cmd_init(args, root: Path):
     """`rh init` — create the .rh/ workspace. Never overwrites what it did not archive.
@@ -253,11 +265,15 @@ def cmd_init(args, root: Path):
     # A blank agents.spawn takes the chosen backend's pane template; a template
     # the user already wrote is kept, same rule as the harness commands above.
     config.apply_backend(env, str((env.get("agents") or {}).get("backend") or ""))
+    # An upgrade may repair a shipped launch command the user never edited; a
+    # hand-written one is not a legacy template and is kept.
+    harness = str((env.get("agents") or {}).get("cli") or "").strip().lower()
+    refreshed_commands = config.refresh_harness(env, harness) if force and harness else []
     config.save_env(root, env)
 
-    # Default role files: every role gets a scaffold to tailor with the user
-    # (existing files are never overwritten).
-    agents_written = agents_mod.write_all(root)
+    # Default role files: every role gets a scaffold to tailor with the user.
+    # --force also refreshes a generated file nobody edited (a tailored one stays).
+    agents_written = agents_mod.write_all(root, refresh=force)
 
     if not (d / ".gitkeep").exists():
         (d / ".gitkeep").write_text("")
@@ -268,6 +284,7 @@ def cmd_init(args, root: Path):
     handoff_file = d / "HANDOFF.md"
     if not handoff_file.exists():
         handoff_file.write_text("", encoding="utf-8")
+    skill_stale = force and _installed_skill_stale()
     if getattr(args, "json", False):
         ui.json_out(
             {
@@ -280,6 +297,8 @@ def cmd_init(args, root: Path):
                 "skipped": skipped,
                 "env_json": str(env_file),
                 "agents_written": [str(p) for p in agents_written],
+                "commands_refreshed": refreshed_commands,
+                "skill_stale": skill_stale,
                 "checklist": str(checklist_file),
                 "handoff": str(handoff_file),
                 "pending": checklist_data["pending"],
@@ -297,6 +316,16 @@ def cmd_init(args, root: Path):
         )
     else:
         print(f"  {ui.colorize('✓', ui.GREEN)} .rh/env.json updated")
+    if refreshed_commands:
+        print(
+            f"  {ui.colorize('↷', ui.YELLOW)} refreshed shipped launch commands: "
+            f"{', '.join(refreshed_commands)}"
+        )
+    if skill_stale:
+        print(
+            f"  {ui.colorize('↷', ui.YELLOW)} the installed research-helper skill is "
+            "older than this build — run `rh skill install --force` to update it"
+        )
     if agents_written:
         print(
             f"  {ui.colorize('✓', ui.GREEN)} .rh/agents/*.md ({len(agents_written)} role files — edit with the user)"
@@ -1674,7 +1703,13 @@ def cmd_workflow(args, root: Path):
         )
         print(
             ui.colorize(
-                "  shows drawio, else .rh/workflow.mmd (the PLAN.md step DAG). rh only displays",
+                "  shows drawio, else .rh/workflow.mmd (plain-language step labels, phase lanes,",
+                ui.DIM,
+            )
+        )
+        print(
+            ui.colorize(
+                "  conditional arrows, the current step and a legend). rh only displays it and",
                 ui.DIM,
             )
         )
@@ -1886,6 +1921,7 @@ def cmd_describe(args, root: Path):
             ".rh/env.json": "the config (phase 0) — read with `rh env show`, written with `rh env set` (§2)",
             ".rh/ENVIRONMENT.md": "Orchestrator-written environment notes (§3 phase 2)",
             ".rh/CHECKLIST.md": "generated orchestrator to-do list (written by rh init)",
+            ".rh/agent-scaffolds.json": "digests of generated role files, so `rh init --force` upgrades untouched ones only",
             ".rh/logs/": "SKILL.md §7 event logs",
             ".rh/notes/": "rh add note files (heading-structured)",
             ".rh/tasks.json": "machine-readable board (idle|working|complete; side tasks carry `side`)",
@@ -3448,7 +3484,7 @@ def agent_status(ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = Fa
 @agent_app.command("done", help="record an agent's completion; refuses without a report")
 def agent_done(
     ctx: typer.Context,
-    name: Annotated[str, typer.Argument(help="the agent name, e.g. RES-1")],
+    name: Annotated[str, typer.Argument(help="the agent name, e.g. rh-<project>-RES-1")],
     report: Annotated[
         str | None,
         typer.Option("--report", help="report path (default: .rh/reports/<name>.md)"),

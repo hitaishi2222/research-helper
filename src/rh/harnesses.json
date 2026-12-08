@@ -1,10 +1,14 @@
 {
   "pi": {
     "cli": "pi",
+    "skills_discovered": true,
     "commands": {
       "orchestrator": "pi --model {model} --thinking {thinking} --append-system-prompt {agent_file} {prompt}",
-      "default": "pi --model {model} --thinking {thinking} --skill {skills} --append-system-prompt {agent_file} {prompt}"
-    }
+      "default": "pi --model {model} --thinking {thinking} --append-system-prompt {agent_file} {prompt}"
+    },
+    "legacy_commands": [
+      "pi --model {model} --thinking {thinking} --skill {skills} --append-system-prompt {agent_file} {prompt}"
+    ]
   },
   "claude": {
     "cli": "claude",

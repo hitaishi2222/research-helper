@@ -4,6 +4,46 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 [Keep a Changelog](https://keepachangelog.com/1.1.0/); this project uses
 [semantic versioning](https://semver.org/).
 
+## [0.2.7] — 2026-12-08
+
+Four items from `ISSUES.md`: pane names that collide across projects, a Pi
+`--skill` warning, an upgrade that did not refresh generated files, and a
+Graphiker chart a reader could not follow without the plan. The skill was also
+condensed without dropping a rule.
+
+### Fixed
+
+- **Agent names keep the project scope.** The 0.2.6 rename dropped `rh` and the
+  project name, leaving every project with `RES-1`. Names are now
+  `rh-<project>-RES-1`, `rh-<project>-REV-2` …, numbered per role and continued
+  from both the short 0.2.6 files and the older `rh-<project>-<role>` files.
+  Brief, report and state file use the same name, so the existing data stays
+  readable and two projects no longer share a pane namespace.
+- **Pi no longer receives a bare skill name as a path.** Pi's `--skill` takes a
+  path; the shipped template passed `--skill {skills}`, which Pi resolved as
+  `<project-root>/research-helper` and reported as `skill path does not exist`.
+  The template now relies on Pi's own `~/.agents/skills` discovery (where
+  `rh skill install` puts the skill). `rh doctor` warns when an old env.json
+  still has the bare-name form, and `rh init --force` repairs the shipped
+  template.
+- **`rh init --force` upgrades an existing project.** It adds new config keys,
+  refreshes generated role files nobody edited (tracked by
+  `.rh/agent-scaffolds.json`), replaces shipped launch commands that still match
+  an old template, and archives each replaced file first. Tailored role files,
+  notes, logs, tasks, plans and results are left untouched. It also reports an
+  installed skill that is older than the build (`rh skill install --force`).
+- **The Graphiker writes a readable workflow chart.** `.rh/workflow.drawio` (or
+  `.mmd`) now has plain-language node labels ("Fit the dispersion curve", not
+  "S02"), phase lanes named in words, conditional arrows, the current step as a
+  single highlight and a written legend; task ids are secondary tags. A reader
+  can follow start → current → end without opening `PLAN.md`.
+
+### Changed
+
+- **`SKILL.md` is ~22% smaller by bytes and ~55% fewer lines** (839 → 380
+  lines), with all 19 rules, the phase gates, artifact contracts and command
+  rows intact.
+
 ## [0.2.6] — 2026-12-07
 
 A completion push now goes to a pane the backend can actually address, and agents

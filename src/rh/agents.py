@@ -112,7 +112,9 @@ Rules carried into every session:
   or a gate; `rh side` shows where it stands;
 - ask the user for the purpose of this work in phase 1 (reference to reproduce,
   data check, Q1 submission, reproduction, …) and record it in PROBLEM.md first;
-- ask which venue/format the write-up targets and record the typesetting choice as
+- ask what the project delivers and record it as `project.deliverable`
+  (manuscript | report | presentation | notes | letter | other) plus, for other,
+  `project.deliverable_file`; ask which venue and record the typesetting choice as
   `project.manuscript` (markdown | typst | latex) with `rh env set`; the venue and
   article type live in PROBLEM.md / OUTPUT_LAYOUT.md and the Writer follows them;
 - before spawning, address every pane/window by the derived agent name —
@@ -285,7 +287,7 @@ ROLE_SCOPE = {
     "writer": (
         "the written output — the venue-shaped, typeset document whose claims, prose "
         "and figures already exist as evidence.",
-        "the project's manuscript or report source and its compiled PDF (path: SKILL.md §1)",
+        "the project's deliverable source (kind: project.deliverable; the file `rh info` names) and its compiled PDF (path: SKILL.md §1)",
         "read the target venue and article type, choose the structure it expects, draft "
         "and restructure, cite from the project's own results and literature record, "
         "name figures and data the project registered, typeset in the configured format "

@@ -502,7 +502,9 @@ def build_checklist(root: Path, env: dict | None = None) -> dict:
             "label": "OUTPUT_LAYOUT.md has exactly one layout",
             "status": _due(False, 3, current),
             "ref": "§3 OUTPUT_LAYOUT.md",
-            "detail": "OUTPUT_LAYOUT.md missing or empty (may be skipped if the output is not a manuscript/report)",
+            "detail": (f"OUTPUT_LAYOUT.md missing or empty — expected for a {config.deliverable_kind(env)} deliverable"
+                     if config.layout_expected(env) else
+                     f"OUTPUT_LAYOUT.md missing or empty (may be skipped for a {config.deliverable_kind(env)} deliverable)"),
         })
 
     pending = [i for i in items if i["status"] == "pending"]

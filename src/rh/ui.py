@@ -117,7 +117,7 @@ def phase_rail(current: int, *, done: list[bool] | None = None) -> str:
             else:
                 rail.append(label, style="dim")
     legend = ("0 CONFIG → 1 INTAKE → 2 ENVIRONMENT → 3 LITERATURE → 4 PLAN → "
-              "5 STATE → 6 IMPLEMENT → 7 CRITIQUE → 8 MANUSCRIPT → 9 CLOSE")
+              "5 STATE → 6 IMPLEMENT → 7 CRITIQUE → 8 DELIVERABLE → 9 CLOSE")
     head = Text("FLOW", style="bold")
     # legend stays a plain line: rich would wrap it on narrow terminals
     return f"{_render(head)}\n{_render(rail)}\n{colorize(legend, DIM)}"

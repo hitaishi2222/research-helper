@@ -61,6 +61,10 @@ DEFAULT_ENV: dict = {
         "git": False,
         # how the manuscript/report is authored and typeset: markdown | typst | latex
         "manuscript": "markdown",
+        # what the project delivers (phase 8): manuscript | report | presentation | notes | letter | other
+        "deliverable": "manuscript",
+        # source file when deliverable=other (ignored otherwise)
+        "deliverable_file": "",
         # the software this project actually runs: [{name, version, note}]
         "environment": [],
     },
@@ -75,6 +79,19 @@ ASSUMED_RULE = 16
 AGENT_SPLITS = ("vertical", "horizontal", "window")
 PAYWALL_POLICIES = ("ask_user", "skip")
 MANUSCRIPT_FORMATS = ("markdown", "typst", "latex")
+FORMAT_EXTS = {"markdown": ".md", "typst": ".typ", "latex": ".tex"}
+# The deliverable kind is orthogonal to the format above: phase 8 writes whatever
+# the user asked for, typeset per project.manuscript (markdown-only kinds excepted).
+DELIVERABLE_KINDS = ("manuscript", "report", "presentation", "notes", "letter", "other")
+DELIVERABLE_STEMS = {
+    "manuscript": "MANUSCRIPT",
+    "report": "REPORT",
+    "presentation": "SLIDES",
+    "notes": "NOTES",
+    "letter": "LETTER",
+}
+DELIVERABLE_MD_ONLY = ("presentation", "notes")
+LAYOUT_KINDS = ("manuscript", "report", "presentation")
 
 # dotted key -> (type, choices, help) — drives `rh env set` and docs
 ENV_SCHEMA: list[tuple[str, str, tuple, str]] = [
@@ -206,6 +223,20 @@ ENV_SCHEMA: list[tuple[str, str, tuple, str]] = [
         MANUSCRIPT_FORMATS,
         "how the write-up is typeset: markdown (MANUSCRIPT.md), typst (MANUSCRIPT.typ) "
         "or latex (MANUSCRIPT.tex); the Writer follows the venue's structure either way",
+    ),
+    (
+        "project.deliverable",
+        "str",
+        DELIVERABLE_KINDS,
+        "what phase 8 delivers: manuscript | report | presentation (SLIDES.md) | "
+        "notes (NOTES.md) | letter | other (project.deliverable_file) — ask the user, "
+        "never default a talk to a manuscript",
+    ),
+    (
+        "project.deliverable_file",
+        "str",
+        (),
+        "source file when project.deliverable=other, e.g. PROPOSAL.md (required then, ignored otherwise)",
     ),
     (
         "project.environment",
@@ -414,6 +445,48 @@ def coerce_value(raw: str, kind: str, key: str = ""):
     return raw
 
 
+def deliverable_kind(env: dict) -> str:
+    """The configured deliverable kind; anything unrecognized falls back to manuscript."""
+    kind = str((env.get("project") or {}).get("deliverable") or "manuscript").strip().lower()
+    return kind if kind in DELIVERABLE_KINDS else "manuscript"
+
+
+def deliverable_stem(env: dict) -> str:
+    """Source-file stem for the kind (`""` for other: the file is configured verbatim)."""
+    return DELIVERABLE_STEMS.get(deliverable_kind(env), "MANUSCRIPT")
+
+
+def deliverable_filename(env: dict) -> str:
+    """The phase-8 source file name for this config (no directory)."""
+    project = env.get("project") or {}
+    kind = deliverable_kind(env)
+    if kind == "other":
+        return str(project.get("deliverable_file") or "").strip()
+    if kind in DELIVERABLE_MD_ONLY:
+        return f"{DELIVERABLE_STEMS[kind]}.md"
+    fmt = str(project.get("manuscript") or "markdown").strip().lower()
+    return f"{DELIVERABLE_STEMS[kind]}{FORMAT_EXTS.get(fmt, '.md')}"
+
+
+def deliverable_format_for(env: dict, filename: str) -> str:
+    """Evidence-line grammar for a deliverable source, by its suffix."""
+    if filename.endswith(".typ"):
+        return "typst"
+    if filename.endswith(".tex"):
+        return "latex"
+    return "markdown"
+
+
+def layout_expected(env: dict) -> bool:
+    """OUTPUT_LAYOUT.md is expected only where a layout shapes the output."""
+    return deliverable_kind(env) in LAYOUT_KINDS
+
+
+def verify_gated(env: dict) -> bool:
+    """The phase-8 `rh verify --strict` gate applies except to working notes."""
+    return deliverable_kind(env) != "notes"
+
+
 def planner_models(env: dict) -> list[dict]:
     """The configured planner models — entries that are not model objects are ignored."""
     models = ((env.get("agents") or {}).get("planners") or {}).get("models") or []
@@ -505,6 +578,19 @@ def validate(env: dict) -> list[str]:
     if manuscript not in MANUSCRIPT_FORMATS:
         problems.append(
             f"project.manuscript must be one of {MANUSCRIPT_FORMATS}, got {manuscript!r}"
+        )
+    deliverable = str((env.get("project") or {}).get("deliverable") or "manuscript").strip().lower()
+    if deliverable not in DELIVERABLE_KINDS:
+        problems.append(
+            f"project.deliverable must be one of {DELIVERABLE_KINDS}, got {deliverable!r}"
+        )
+    deliverable_file = (env.get("project") or {}).get("deliverable_file", "")
+    if deliverable_file is not None and not isinstance(deliverable_file, str):
+        problems.append("project.deliverable_file must be a string")
+    elif deliverable == "other" and not str(deliverable_file or "").strip():
+        problems.append(
+            "project.deliverable=other needs project.deliverable_file "
+            "(the source file, e.g. PROPOSAL.md)"
         )
     name = env.get("project", {}).get("name", "")
     if name is not None and not isinstance(name, str):
@@ -901,16 +987,20 @@ def data_warnings(root: Path) -> list[str]:
     return [f"data provenance (rule {DATA_RULE}): {p}" for p in shown]
 
 
-def verify_warnings(root: Path) -> list[str]:
-    """A `rh verify` pass that no longer describes the manuscript.
+def verify_warnings(root: Path, env: dict | None = None) -> list[str]:
+    """A `rh verify` pass that no longer describes the deliverable.
 
     Phase 8's gate is `rh verify --strict`, and a pass is a statement about the
     bytes it read: editing the source afterwards leaves a stale pass behind, so
-    the gate has to say that rather than trust a name in a report.
+    the gate has to say that rather than trust a name in a report. Working
+    notes (deliverable=notes) are not a claims document and are exempt.
     """
     from . import verify as verify_mod
 
-    path, _fmt = verify_mod.manuscript(root)
+    env = env if env is not None else load_env(root)
+    if not verify_gated(env):
+        return []
+    path, _fmt = verify_mod.manuscript(root, env)
     if not path.is_file():
         return []
     old = verify_mod.stale(root, path)
@@ -992,7 +1082,7 @@ def phase_gate(root: Path, env: dict | None = None) -> dict:
     # data provenance and assumed inputs are advisory warnings, never a phase jump:
     # every project starts with results it has not registered yet
     problems.extend(data_warnings(root))
-    problems.extend(verify_warnings(root))
+    problems.extend(verify_warnings(root, env))
     problems.extend(input_warnings(root, env))
     # later phases may mark earlier ones done only via artifacts (already handled)
     return {"phase": current, "ok": not problems, "problems": problems, "done": done}

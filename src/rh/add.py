@@ -98,6 +98,14 @@ def add_text(root: Path, target_kind: str, heading_or_doi: str, body: str) -> tu
     if target_kind not in ADD_TARGETS or target_kind in ("note", "log", "task"):
         raise ValueError(f"unknown add target {target_kind!r}; choices: {sorted(ADD_TARGETS)}")
     artifact = paths.artifact_path(root, ADD_TARGETS[target_kind])
+    if target_kind == "manuscript":
+        # `rh add manuscript` means "the deliverable" — REPORT.md for a report,
+        # SLIDES.md for a presentation; typeset kinds keep the markdown target.
+        from . import config
+
+        name = config.deliverable_filename(config.load_env(root))
+        if name.endswith(".md"):
+            artifact = paths.artifact_path(root, name)
     use_doi = target_kind == "literature" and re.search(
         r"\b10\.\d{4,9}/", heading_or_doi, re.IGNORECASE
     ) is not None

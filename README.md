@@ -113,10 +113,14 @@ A tool on `PATH` does not mean this project should use it.
 | `rh tasks phase [0-9]` | show the current phase and its exit gate, or set the phase — **gated**; `--force` records a waiver |
 | `rh status` | header, phase rail, per-phase progress, side-project progress; warns while a `project.inputs` entry is assumed and unwaived, or result provenance is broken |
 | `rh preflight` | reconcile the board phase, `STATUS.md`'s header and the artifacts: names the source that lies and the one to fix first. Run it at session start, before any question (artifacts > `STATUS.md` > board and logs) |
-| `rh verify [--strict]` | pair every manuscript claim with the `evidence:` file it cites (plain, `//` Typst or `%` LaTeX comment), check its numbers against that file, and require a cited result to be registered, current and unchanged since it was produced (rule 7); a clean run records the digest it checked in `.rh/verify.json`, so `rh status` reports the pass as stale once the source changes, and `rh tasks phase 9` refuses a stale or missing one; reads `MANUSCRIPT.md`, `.typ` or `.tex` per `project.manuscript`; `--strict` also fails claims with no evidence line — the phase-8 gate |
+| `rh verify [--strict]` | pair every manuscript claim with the `evidence:` file it cites (plain, `//` Typst or `%` LaTeX comment), check its numbers against that file, and require a cited result to be registered, current and unchanged since it was produced (rule 7); a clean run records the digest it checked in `.rh/verify.json`, so `rh status` reports the pass as stale once the source changes, and `rh tasks phase 9` refuses a stale or missing one; reads the deliverable source per `project.deliverable` + `project.manuscript` (`MANUSCRIPT.*`, `REPORT.*`, `SLIDES.md`, `NOTES.md`, `LETTER.*` or `project.deliverable_file`); `--strict` also fails claims with no evidence line — the phase-8 gate |
 | `rh data add RESULT --script FILE [--from DATASHEET] [--note] [--task ID] [--replaces OLD --reason WHY]` | register a produced result with its script and datasheet(s), hashing all of them; `--replaces` archives the old run, removes it from `results/` and keeps its record as `superseded` with the reason |
 | `rh data check` / `rh data ls` | fail on an unregistered result, a changed result, a script or datasheet edited after the result, or a missing file; list the registry (`.rh/data.json`) |
 | `rh data drop RESULT --reason WHY` | retire a wrong result that has no successor: archived to `.rh/.bak/`, removed from `results/`, record kept as `superseded` with the reason |
+| `rh learn topics` / `rh learn search <q> [--topic T] [--kind K]` | the global knowledge DB (`~/.config/rh-cli/knowledge.db`, SQLite): cross-project mistakes, learnings, user instructions and per-approach solution maps by `--topic` slug — not project markdown, never mixed |
+| `rh learn add mistake\|learning\|instruction --topic T "<title>" -m "<detail>" [--fix F] [--tag t]… [--learning\|--mistake ID]` | record one terse entry as it happens; warns on an exact-title duplicate in the topic (see `rh learn topics` first); trivial editing slips are not recorded |
+| `rh learn add map --topic T --problem "…" [--approach A] [--step S]… [--when W --then P]…` / `rh learn map [--open]` / `rh learn map step\|vary <id> …` | one row per approach to a problem, with conditional variations; no steps yet = open, filled in later by whoever learns the answer |
+| `rh learn show\|edit\|retire <kind> <id> [--reason WHY] [--superseded-by kind:id]` | show an entry with its linked mistake↔learning pair; `edit` corrects a recording of your own; `retire` supersedes — there is no delete |
 | `rh side add "<name>" [--purpose ...]` / `rh side ls\|show <name>\|set <name> active\|paused\|done\|dropped` | side projects tracked beside the main board: their tasks (`--side`) never move main progress, the phase rail or `rh preflight` |
 | `rh workflow` | display the agent-authored diagram: `.rh/workflow.drawio` (exported to `.rh/workflow.png`) or `.rh/workflow.mmd` as ASCII (`--tools`, `--png`, `--svg`) |
 | `rh resume` / `rh -r` | run the orchestrator **in this terminal** — command from `agents.commands.orchestrator` (wiring `.rh/agents/orchestrator.md` in as the system prompt), only `agents.skills` loaded; opens with the skill read and does not echo the prompt |
@@ -240,8 +244,10 @@ State lives in plain files, not a database:
   STATUS.md           truth
   LITERATURE.md       paper takes with DOI
   GAPS.md             implementation sourcing + upstream gaps
-  MANUSCRIPT.md       write-up (markdown; MANUSCRIPT.typ / .tex when project.manuscript
-                      says typst/latex — the Writer typesets and compiles it)
+  the deliverable     phase-8 source named by project.deliverable (MANUSCRIPT.md by
+                      default; REPORT.*, SLIDES.md, NOTES.md, LETTER.* or the configured
+                      other file; .typ/.tex when project.manuscript is typst/latex —
+                      `rh info MANUSCRIPT.md` gives the contract)
 ```
 
 `.rh/env.json` is the single config file — `rh env set` writes it, `rh env show`

@@ -4,6 +4,29 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 [Keep a Changelog](https://keepachangelog.com/1.1.0/); this project uses
 [semantic versioning](https://semver.org/).
 
+## [0.2.8] — 2026-12-09
+
+### Added
+
+- **`rh learn` — a global, cross-project knowledge DB.** Mistakes (with fix),
+  reusable learnings, helpful user instructions and per-approach solution maps,
+  scoped by an explicit `--topic` slug, in one SQLite file at
+  `~/.config/rh-cli/knowledge.db` (`$XDG_CONFIG_HOME` respected, `RH_LEARN_DB`
+  overrides) — deliberately outside every project and never mixed with project
+  markdown. `rh learn topics` lists topics with counts so duplicates are
+  avoided; exact-title duplicates warn on write; search is substring over the
+  active entries. Mistakes and learnings link many-to-many. Map rows are one
+  per approach, carry ordered steps and `{when, then}` variations, and may
+  start open (no steps) until somebody learns the answer. There is no delete:
+  `rh learn edit` corrects an entry, `rh learn retire --reason` supersedes one.
+- **`project.deliverable`** — what phase 8 writes, instead of always a
+  manuscript: `manuscript` (default) | `report` | `presentation` (`SLIDES.md`) |
+  `notes` (`NOTES.md`) | `letter` | `other` (`project.deliverable_file`,
+  required then). Phase 8 is renamed `8 DELIVERABLE`; `rh verify` follows the
+  configured source file, `OUTPUT_LAYOUT.md` is expected for
+  manuscript/report/presentation, and notes are exempt from the
+  `rh verify --strict` gate. Existing projects default to `manuscript`.
+
 ## [0.2.7] — 2026-12-08
 
 Four items from `ISSUES.md`: pane names that collide across projects, a Pi

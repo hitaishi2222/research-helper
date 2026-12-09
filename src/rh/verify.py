@@ -1,11 +1,13 @@
-"""`rh verify` — pair every manuscript claim with the files that carry it.
+"""`rh verify` — pair every deliverable claim with the files that carry it.
 
 Rule 7 says no number exists without the file that produced it. Past a few dozen
 numbers nobody checks by hand, so each claim block carries its own evidence line
 (`evidence: results/S07.csv, LITERATURE.md`) and this module checks the claim
 against exactly those files — never against the whole project.
 
-The write-up may be Markdown, Typst or LaTeX (`project.manuscript`): in a typeset
+The write-up may be Markdown, Typst or LaTeX (`project.manuscript`), and its file
+follows `project.deliverable` (MANUSCRIPT.*, REPORT.*, SLIDES.md, NOTES.md,
+LETTER.*, or the configured other file): in a typeset
 source the evidence line is a comment (`// evidence: …` / `% evidence: …`), the
 preamble is setup rather than a claim, and figure/table environments are skipped.
 
@@ -99,31 +101,46 @@ def stale(root: Path, path: Path) -> dict | None:
 
 
 def candidate(root: Path, env: dict | None = None) -> tuple[Path, str]:
-    """The source the configured format names, whether or not it exists yet."""
+    """The source the configured deliverable+format names, whether or not it exists yet."""
     env = env if env is not None else config.load_env(root)
-    fmt = str((env.get("project") or {}).get("manuscript") or "markdown").strip().lower()
-    ext = EXT.get(fmt, ".md")
-    in_rh = paths.rh_dir(root) / f"MANUSCRIPT{ext}"
-    at_root = root / f"MANUSCRIPT{ext}"
+    name = config.deliverable_filename(env)
+    fmt = config.deliverable_format_for(env, name) if name else "markdown"
+    if not name:  # deliverable=other without a file: fall back to the manuscript name
+        name = "MANUSCRIPT.md"
+    in_rh = paths.rh_dir(root) / name
+    at_root = root / name
     for path in (in_rh, at_root):
         if path.is_file():
             return path, fmt
     return (in_rh if paths.rh_dir(root).is_dir() else at_root), fmt
 
 
-def manuscript(root: Path, env: dict | None = None) -> tuple[Path, str]:
-    """The write-up source and its grammar: the configured format first, then the others."""
+def source(root: Path, env: dict | None = None) -> tuple[Path, str]:
+    """The deliverable source and its grammar: the configured file first, then its stem-mates.
+
+    `other` names one exact file, so there is nothing to fall back to; the stemmed
+    kinds keep the old behavior of finding MANUSCRIPT.typ when markdown is configured.
+    """
     configured, fmt = candidate(root, env)
     if configured.is_file():
         return configured, fmt
+    env = env if env is not None else config.load_env(root)
+    if config.deliverable_kind(env) == "other":
+        return configured, fmt
+    stem = configured.stem
     for name in ("markdown", "typst", "latex"):
         if name == fmt:
             continue
         for base in (paths.rh_dir(root), root):
-            path = base / f"MANUSCRIPT{EXT[name]}"
+            path = base / f"{stem}{EXT[name]}"
             if path.is_file():
                 return path, name
     return configured, fmt
+
+
+def manuscript(root: Path, env: dict | None = None) -> tuple[Path, str]:
+    """Backwards-compatible alias for `source` (the deliverable, whatever its kind)."""
+    return source(root, env)
 
 
 def _body(text: str, grammar: str) -> str:
@@ -284,7 +301,7 @@ def check(root: Path) -> dict:
             "stamp": None,
             "findings": [],
             "ok": True,
-            "message": "no manuscript yet — nothing to verify",
+            "message": f"no deliverable source yet ({manuscript_path.name}) — nothing to verify",
         }
     text = manuscript_path.read_text(encoding="utf-8", errors="replace")
     text = _body(text, grammar)

@@ -1959,7 +1959,7 @@ def test_init_creates_role_files_and_orchestrator_checklist(tmp_path, capsys):
 
 def test_init_applies_the_chosen_harness_template(tmp_path, capsys, monkeypatch):
     """The harness answer from the questionnaire fills the launch commands."""
-    answers = iter(["", "", "", "", "", "", "pi", ""])  # ..., harness = pi
+    answers = iter(["", "", "", "", "", "", "", "pi", ""])  # ..., harness = pi (deliverable question included)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda *a: next(answers))
     root = str(tmp_path)
@@ -2033,7 +2033,7 @@ def test_init_questionnaire_renders_shortcuts_and_q_finishes(tmp_path, capsys, m
     assert run(["--root", root, "init"]) == 0
     out = capsys.readouterr().out
     assert "keys" in out and "tab" in out and "ctrl-c" in out
-    assert "1/8" in out
+    assert "1/9" in out
     env = config.load_env(tmp_path)
     assert env["project"]["name"] == "demo"
     assert env["agents"]["count"] == 1  # never asked: q stopped the cycle
@@ -2041,7 +2041,7 @@ def test_init_questionnaire_renders_shortcuts_and_q_finishes(tmp_path, capsys, m
 
 def test_init_questionnaire_offers_papr_library(tmp_path, capsys, monkeypatch):
     """The PDF/arXiv question exists and its answer lands in literature.library."""
-    answers = iter(["", "", "", "", "", "", "", "papr"])
+    answers = iter(["", "", "", "", "", "", "", "", "papr"])
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda *a: next(answers))
     root = str(tmp_path)
@@ -2056,7 +2056,7 @@ def test_init_questionnaire_offers_papr_library(tmp_path, capsys, monkeypatch):
 
 def test_init_questionnaire_other_accepts_a_custom_binary(tmp_path, capsys, monkeypatch):
     """Choosing `other` opens a free-text prompt for a binary that is not detected."""
-    answers = iter(["", "", "", "other", "mycli", "", "", "", ""])
+    answers = iter(["", "", "", "", "other", "mycli", "", "", "", ""])
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda *a: next(answers))
     root = str(tmp_path)

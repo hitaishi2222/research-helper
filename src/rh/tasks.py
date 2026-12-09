@@ -28,7 +28,7 @@ PHASES = [
     (5, "STATE"),
     (6, "IMPLEMENT"),
     (7, "CRITIQUE"),
-    (8, "MANUSCRIPT"),
+    (8, "DELIVERABLE"),
     (9, "CLOSE"),
 ]
 
@@ -313,7 +313,7 @@ PHASE_EXIT = {
     0: ".rh/env.json parses and the user confirmed it",
     1: "PROBLEM.md has all seven sections (purpose first), user approved",
     2: ".rh/ENVIRONMENT.md notes the tools/versions the user named",
-    3: "LITERATURE.md (+ OUTPUT_LAYOUT.md when the output is a paper/report), or a user-agreed skip",
+    3: "LITERATURE.md (+ OUTPUT_LAYOUT.md when the deliverable has a layout: manuscript/report/presentation), or a user-agreed skip",
     4: "PLAN.md: both planners agreed + the user approved it",
     5: "STATUS.md describes reality (phase, step, blockers, history)",
     6: "plan steps checked, tests green, results/ reproduces from a clean run and `rh data check` passes (every result links its script and datasheet)",

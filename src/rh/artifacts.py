@@ -244,10 +244,11 @@ ARTIFACTS: dict[str, dict] = {
         "purpose": "The write-up: drafted from artifacts only, following the single layout in "
                    "OUTPUT_LAYOUT.md and the target venue's own structure, with an evidence line "
                    "for every claim. Authored in Markdown, Typst or LaTeX (project.manuscript).",
-        "location": "MANUSCRIPT.md (markdown), MANUSCRIPT.typ (typst) or MANUSCRIPT.tex (latex), "
-                    "at the project root or in .rh/ — `project.manuscript` picks the source",
+        "location": "named by project.deliverable: MANUSCRIPT.* / REPORT.* / LETTER.* (format per "
+                    "project.manuscript), SLIDES.md, NOTES.md, or project.deliverable_file for other; "
+                    "at the project root or in .rh/",
         "owner": "Writer (Reviewer checks, Critique signs off)",
-        "phase": "8 MANUSCRIPT",
+        "phase": "8 DELIVERABLE",
         "sections": [
             "the headings and order the single layout and the target venue require",
             "the disclosures the venue requires (limitations, data availability, …)",
@@ -296,8 +297,9 @@ def resolve(name: str) -> str | None:
     stem = raw.lower().removeprefix(".rh/")
     if stem in lookup:
         return lookup[stem]
-    # the typeset sources share the MANUSCRIPT.md contract
-    if stem in ("manuscript.typ", "manuscript.tex"):
+    # every deliverable source shares the MANUSCRIPT.md contract
+    _stem = stem.rsplit(".", 1)[0]
+    if _stem in ("manuscript", "report", "slides", "notes", "letter"):
         return "MANUSCRIPT.md"
     if not stem.endswith(".md"):
         stem = f"{stem}.md"

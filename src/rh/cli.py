@@ -21,6 +21,7 @@ Commands:
   rh preflight            # reconcile board, STATUS.md and the artifacts (session start)
   rh verify [--strict]    # every claim's evidence line, and its numbers against the cited files
   rh data add|check|drop|ls   # every result linked to its script and datasheet, hashed
+  rh learn topics|search|add|show|edit|retire  # global knowledge DB by topic (mistakes/learnings/instructions/maps)
   rh side add|ls|show|set # side projects tracked beside the main board
   rh info <FILE.md>       # what that artifact is for, who owns it, its sections
   rh skill install [--dest DIR] [--force]
@@ -54,6 +55,7 @@ from . import agentstate as agentstate_mod
 from . import artifacts as artifacts_mod
 from . import checklist as checklist_mod
 from . import data as data_mod
+from . import knowledge as knowledge_mod
 from . import doctor as doctor_mod
 from . import preflight as preflight_mod
 from . import verify as verify_mod
@@ -458,6 +460,16 @@ def _init_questionnaire(args, root: Path) -> tuple[dict[str, str], list[str]]:
             "help": "only a label — the directory is the workspace",
             "options": None,
             "default": str((env.get("project") or {}).get("name") or root.name),
+        },
+        {
+            "key": "project.deliverable",
+            "title": "What does phase 8 deliver?",
+            "help": "the output kind — a talk is slides, not a manuscript; the format is set later",
+            "options": [
+                (kind, f"{kind}  ({config.DELIVERABLE_STEMS.get(kind, 'configured file')})")
+                for kind in config.DELIVERABLE_KINDS
+            ],
+            "default": str((env.get("project") or {}).get("deliverable") or "manuscript"),
         },
         {
             "key": "agents.count",
@@ -916,6 +928,209 @@ def cmd_search(args, root: Path):
         print(h.render(root))
         print()
     return 0
+
+
+def _learn_line(e: dict) -> str:
+    head = e.get("problem") if e.get("kind") == "map" else e.get("title", "")
+    line = f"{e.get('kind')}#{e.get('id')}  [{e.get('topic')}]  {head}"
+    if e.get("kind") == "map" and e.get("approach"):
+        line += f"  (approach: {e['approach']})"
+    if e.get("state") != "active":
+        line += f"  ({e.get('state')}: {e.get('retire_reason') or ''})"
+    if e.get("kind") == "map" and e.get("open"):
+        line += "  (open — no steps yet)"
+    return line
+
+
+def _learn_block(e: dict) -> None:
+    print(_learn_line(e))
+    if e.get("kind") == "map":
+        for i, step in enumerate(e.get("steps") or [], 1):
+            print(f"  {i}. {step}")
+        for v in e.get("variations") or []:
+            print(f"  if {v.get('when')} → {v.get('then')}")
+    else:
+        if e.get("detail"):
+            print(f"  {e['detail']}")
+        if e.get("fix"):
+            print(f"  fix: {e['fix']}")
+    meta = [
+        f"tags: {', '.join(e.get('tags') or [])}" if e.get("tags") else "",
+        f"from: {e['origin']}" if e.get("origin") else "",
+        f"recorded {e.get('created_at', '')}",
+    ]
+    print(ui.colorize("  " + " · ".join(m for m in meta if m), ui.DIM))
+
+
+@with_root
+def cmd_learn(args, root: Path):
+    """`rh learn …` — the global (cross-project) knowledge DB: mistakes, learnings,
+
+    instructions and per-approach solution maps, scoped by --topic. Record a real
+    mistake (and its fix), a reusable learning, or a helpful user instruction when
+    it happens — terse, one line each; skip trivial editing slips. Search the topic
+    before starting related work. There is no delete: `edit` corrects an entry,
+    `retire --reason` supersedes one.
+    """
+    store = knowledge_mod.KnowledgeStore()
+    action = (getattr(args, "action", None) or "topics").lower()
+    as_json = getattr(args, "json", False)
+    kind = (getattr(args, "kind", None) or "").lower()
+    target = getattr(args, "target", None) or ""
+
+    def notes(result: dict) -> None:
+        out = sys.stderr if as_json else sys.stdout
+        for w in result.get("warnings") or []:
+            print(ui.colorize(f"⚠ {w}", ui.YELLOW), file=out)
+        dup = result.get("duplicate")
+        if dup:
+            print(
+                ui.colorize(
+                    f"⚠ {dup['kind']}#{dup['id']} already records this in "
+                    f"[{dup['title']}] — kept both; retire the stale one if this replaces it",
+                    ui.YELLOW,
+                ),
+                file=out,
+            )
+
+    def emit(entry: dict, verb: str) -> int:
+        if as_json:
+            ui.json_out(entry)
+        else:
+            print(ui.colorize(f"✓ {verb} {_learn_line(entry)}", ui.GREEN))
+        return 0
+
+    try:
+        if action == "topics":
+            rows = store.topics()
+            if as_json:
+                ui.json_out(rows); return 0
+            print(ui.banner("Knowledge topics", f"db: {store.path}"))
+            if not rows:
+                print(ui.colorize("No topics yet — `rh learn add mistake --topic <slug> ...`", ui.DIM))
+                return 0
+            print(ui.table(["topic", "mistakes", "learnings", "instructions", "map", "open"],
+                           [[r["topic"], r["mistakes"], r["learnings"], r["instructions"], r["map"], r["open_map"]] for r in rows]))
+            return 0
+        if action == "search":
+            # `rh learn search dark frame`: the words land in the kind/target slots.
+            kind_filter = getattr(args, "kind_filter", "") or ""
+            if kind in knowledge_mod.KINDS and target:
+                query, kind_filter = target, kind_filter or kind
+            else:
+                query = " ".join(x for x in (kind, target) if x)
+            if not query:
+                print("✗ rh learn search needs a query", file=sys.stderr); return 2
+            rows = store.search(query, topic=getattr(args, "topic", "") or "", kind=kind_filter)
+            if as_json:
+                ui.json_out(rows); return 0
+            print(ui.banner(f"Knowledge: {query}", f"{len(rows)} hit(s) · db: {store.path}"))
+            for e in rows:
+                _learn_block(e); print()
+            return 0
+        if action in ("mistakes", "learnings", "instructions", "map") and kind not in ("step", "vary"):
+            rows = store.list_entries(action[:-1] if action != "map" else "map",
+                                      topic=getattr(args, "topic", "") or "",
+                                      include_retired=bool(getattr(args, "retired", False)),
+                                      open_only=bool(getattr(args, "open_only", False)))
+            if as_json:
+                ui.json_out(rows); return 0
+            label = {"mistakes": "Mistakes", "learnings": "Learnings", "instructions": "Instructions", "map": "Solution maps"}[action]
+            print(ui.banner(label, f"db: {store.path}"))
+            if not rows:
+                print(ui.colorize("Nothing recorded — see `rh learn add ...`", ui.DIM)); return 0
+            for e in rows:
+                _learn_block(e); print()
+            return 0
+        if action == "map" and kind in ("step", "vary"):
+            if not target.isdigit():
+                print(f"✗ rh learn map {kind} needs a map id", file=sys.stderr); return 2
+            if kind == "step":
+                steps = getattr(args, "step", None) or []
+                if not steps:
+                    print("✗ rh learn map step needs --step", file=sys.stderr); return 2
+                entry = store.get("map", int(target))
+                for s in steps:
+                    entry = store.add_step(int(target), s)
+            else:
+                whens, thens = getattr(args, "when", None) or [], getattr(args, "then", None) or []
+                if len(whens) != len(thens) or not whens:
+                    print("✗ rh learn map vary needs paired --when/--then", file=sys.stderr); return 2
+                entry = store.get("map", int(target))
+                for w, t in zip(whens, thens):
+                    entry = store.add_variation(int(target), w, t)
+            return emit(entry, "updated map")
+        if action == "add":
+            if kind == "map":
+                whens, thens = getattr(args, "when", None) or [], getattr(args, "then", None) or []
+                if len(whens) != len(thens):
+                    print("✗ --when/--then must come in pairs", file=sys.stderr); return 2
+                result = store.add_map(
+                    getattr(args, "topic", "") or "", getattr(args, "problem", "") or "",
+                    approach=getattr(args, "approach", "") or "",
+                    steps=getattr(args, "step", None) or [],
+                    variations=[{"when": w, "then": t} for w, t in zip(whens, thens)],
+                    tags=getattr(args, "tag", None) or [],
+                    origin=getattr(args, "origin", "") or "")
+                notes(result)
+                return emit(result["entry"], "recorded")
+            if kind not in knowledge_mod.ENTRY_KINDS:
+                print("✗ rh learn add needs mistake|learning|instruction|map", file=sys.stderr); return 2
+            if not target:
+                print("✗ rh learn add needs a one-line title", file=sys.stderr); return 2
+            link_id = getattr(args, "learning", None) if kind == "mistake" else getattr(args, "mistake", None)
+            result = store.add_entry(
+                kind, getattr(args, "topic", "") or "", target,
+                getattr(args, "message", "") or "",
+                fix=getattr(args, "fix", "") or "" if kind == "mistake" else "",
+                tags=getattr(args, "tag", None) or [],
+                origin=getattr(args, "origin", "") or "", link_id=link_id)
+            notes(result)
+            return emit(result["entry"], "recorded")
+        if action == "show":
+            if kind not in knowledge_mod.KINDS or not target.isdigit():
+                print("✗ rh learn show <mistake|learning|instruction|map> <id>", file=sys.stderr); return 2
+            shown = store.show(kind, int(target))
+            if as_json:
+                ui.json_out(shown); return 0
+            _learn_block(shown["entry"])
+            for label, linked in shown["links"].items():
+                for e in linked:
+                    print(f"  ↳ {label}: {_learn_line(e)}")
+            return 0
+        if action == "edit":
+            if kind not in knowledge_mod.KINDS or not target.isdigit():
+                print("✗ rh learn edit <mistake|learning|instruction|map> <id> ...", file=sys.stderr); return 2
+            fields: dict = {}
+            if kind == "map":
+                fields["problem"] = getattr(args, "problem", None) or None
+                fields["approach"] = getattr(args, "approach", None) or None
+            else:
+                fields["title"] = target if False else (getattr(args, "new_title", None) or None)
+                fields["detail"] = getattr(args, "message", None) or None
+                if kind == "mistake":
+                    fields["fix"] = getattr(args, "fix", None) or None
+            fields["topic"] = getattr(args, "topic", None) or None
+            if getattr(args, "tag", None):
+                fields["tags"] = list(args.tag)
+            fields["origin"] = getattr(args, "origin", None) or None
+            result = store.edit(kind, int(target), **fields)
+            notes(result)
+            return emit(result["entry"], "edited")
+        if action == "retire":
+            if kind not in knowledge_mod.KINDS or not target.isdigit():
+                print("✗ rh learn retire <mistake|learning|instruction|map> <id> --reason ...", file=sys.stderr); return 2
+            entry = store.retire(kind, int(target), getattr(args, "reason", "") or "",
+                                 superseded_by=getattr(args, "superseded_by", "") or "")
+            return emit(entry, "retired")
+        print(ui.colorize("✗ rh learn {topics|search|add|mistakes|learnings|instructions|map|show|edit|retire}", ui.RED), file=sys.stderr)
+        return 2
+    except KeyError as exc:
+        print(ui.colorize(f"✗ {exc.args[0] if exc.args else exc}", ui.RED), file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
+        return 1
 
 
 @with_root
@@ -1928,6 +2143,7 @@ def cmd_describe(args, root: Path):
             ".rh/data.json": "result → script + datasheet(s), hashes of all three (`rh data check`)",
             ".rh/verify.json": "the last clean `rh verify` pass: file, sha256, claims, when (rule 18)",
             ".rh/sides.json": "side projects tracked beside the main board (`rh side`)",
+            "~/.config/rh-cli/knowledge.db": "global knowledge DB (mistakes/learnings/instructions/maps by topic, `rh learn`) — not in any project; RH_LEARN_DB overrides",
             ".rh/workflow.drawio": "agent-authored workflow diagram, exported to .rh/workflow.png (rh workflow)",
             ".rh/workflow.mmd": "agent-authored mermaid fallback for the workflow diagram",
             "src/": "implementation",
@@ -1958,6 +2174,16 @@ def cmd_describe(args, root: Path):
             "command": "rh info <FILE.md>",
             "note": "one clean description per artifact (owner, phase, sections, template, "
             "rules) — read it before writing the file",
+        },
+        "learn": {
+            "command": "rh learn add|search|topics|show|edit|retire ...",
+            "note": "cross-project knowledge by --topic slug, in ~/.config/rh-cli/knowledge.db. "
+            "Record a real mistake (+fix), a reusable learning, or a helpful user instruction "
+            "terse and as it happens (skip trivial edits); search the topic before related work. "
+            "Map rows hold problem → steps → variations per approach and may start open. "
+            "No delete: edit corrects, retire --reason supersedes.",
+            "kinds": list(knowledge_mod.KINDS),
+            "db": str(knowledge_mod.db_path()),
         },
         "spawn": {
             "command": 'rh spawn <role> "<instructions>" [--inline] [--dry-run]',
@@ -1995,6 +2221,9 @@ def cmd_describe(args, root: Path):
     for a in info["artifacts"]:
         name = ui.colorize(f"{a['file']:17}", ui.CYAN)
         print(f"  {name} {a['phase']:22} {a['owner']}")
+    print(f"\n{ui.colorize('Knowledge (rh learn):', ui.BOLD)}")
+    print(f"  {info['learn']['command']}")
+    print(f"  {info['learn']['note']}")
     print(f"\n{ui.colorize('Spawning (commands come from .rh/env.json):', ui.BOLD)}")
     print(
         "  rh resume / rh -r       orchestrator here, model+thinking from "
@@ -3563,7 +3792,7 @@ def preflight(
     raise typer.Exit(cmd_preflight(_ns(ctx, root, as_json)))
 
 
-@app.command("verify", help="check every manuscript claim against the evidence it cites (rule 7)")
+@app.command("verify", help="check every deliverable claim against the evidence it cites (rule 7)")
 def verify(
     ctx: typer.Context,
     strict: Annotated[
@@ -3637,6 +3866,51 @@ def side(
     )
 
 
+@app.command("learn", help="global knowledge DB (mistakes/learnings/instructions/maps): rh learn topics|search|add|show|edit|retire")
+def learn(
+    ctx: typer.Context,
+    action: Annotated[str, typer.Argument(help="topics|search|add|mistakes|learnings|instructions|map|show|edit|retire")] = "topics",
+    kind: Annotated[str | None, typer.Argument(help="mistake|learning|instruction|map (add/show/edit/retire), or step|vary for map")] = None,
+    target: Annotated[str | None, typer.Argument(help="title (add) | query (search) | id (show/edit/retire)")] = None,
+    topic: Annotated[str, typer.Option("--topic", help="domain slug, e.g. photonics; list with `rh learn topics`")] = "",
+    message: Annotated[str | None, typer.Option("-m", "--message", help="the detail: what happened, the learning, or the instruction")] = None,
+    fix: Annotated[str, typer.Option("--fix", help="(mistakes) what to do instead")] = "",
+    new_title: Annotated[str | None, typer.Option("--title", help="(edit) replacement title")] = None,
+    tag: Annotated[list[str] | None, typer.Option("--tag", help="tag; repeatable (edit: replaces all tags)")] = None,
+    origin: Annotated[str, typer.Option("--from", help="who/where this was recorded (agent or project name)")] = "",
+    learning: Annotated[int | None, typer.Option("--learning", help="(mistake) link this learning id")] = None,
+    mistake: Annotated[int | None, typer.Option("--mistake", help="(learning) link this mistake id")] = None,
+    problem: Annotated[str, typer.Option("--problem", help="(map) the clean problem statement")] = "",
+    approach: Annotated[str, typer.Option("--approach", help="(map) short label for this way of solving it")] = "",
+    step: Annotated[list[str] | None, typer.Option("--step", help="(map) one step; repeatable, in order")] = None,
+    when: Annotated[list[str] | None, typer.Option("--when", help="(map) variation condition; pair with --then")] = None,
+    then: Annotated[list[str] | None, typer.Option("--then", help="(map) variation path; pair with --when")] = None,
+    reason: Annotated[str, typer.Option("--reason", help="(retire) why this no longer holds")] = "",
+    superseded_by: Annotated[str, typer.Option("--superseded-by", help="(retire) replacement as kind:id, e.g. mistake:4")] = "",
+    kind_filter: Annotated[str, typer.Option("--kind", help="(search) restrict to one kind")] = "",
+    retired: Annotated[bool, typer.Option("--retired", help="also list retired entries")] = False,
+    open_only: Annotated[bool, typer.Option("--open", help="(map list) only unsolved (no steps) problems")] = False,
+    root: RootOpt = None,
+    as_json: JsonOpt = False,
+):
+    _pick(action, ("topics", "search", "add", "mistakes", "learnings", "instructions", "map", "show", "edit", "retire"), "action")
+    if kind and action != "search":
+        _pick(kind, (*knowledge_mod.KINDS, "step", "vary"), "kind")
+    if kind_filter:
+        _pick(kind_filter, knowledge_mod.KINDS, "kind")
+    raise typer.Exit(
+        cmd_learn(
+            _ns(ctx, root, as_json, action=action, kind=kind, target=target,
+                topic=topic, message=message, fix=fix, new_title=new_title,
+                tag=tag or [], origin=origin, learning=learning, mistake=mistake,
+                problem=problem, approach=approach, step=step or [],
+                when=when or [], then=then or [], reason=reason,
+                superseded_by=superseded_by, kind_filter=kind_filter,
+                retired=retired, open_only=open_only)
+        )
+    )
+
+
 @app.command("info", help="describe an artifact: what it is for, owner, sections, template")
 def info(
     ctx: typer.Context,
@@ -3689,6 +3963,7 @@ KNOWN_CMDS = {
     "verify",
     "data",
     "side",
+    "learn",
 }
 
 # Short aliases, expanded only when no explicit subcommand is named.

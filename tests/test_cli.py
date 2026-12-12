@@ -585,7 +585,7 @@ def test_info_lists_and_describes_artifacts(tmp_path, capsys):
     assert run(["--root", root, "info", "--json"]) == 0
     listed = payload(capsys.readouterr().out, "[")
     assert [a["file"] for a in listed][:2] == ["ENVIRONMENT.md", "PROBLEM.md"]
-    assert {a["file"] for a in listed} >= {"PLAN.md", "STATUS.md", "MANUSCRIPT.md"}
+    assert {a["file"] for a in listed} >= {"PLAN.md", "STATUS.md", "DELIVERABLE"}
 
     assert run(["--root", root, "info", "plan"]) == 0
     out = capsys.readouterr().out
@@ -2922,7 +2922,7 @@ def test_manuscript_format_is_config_and_resolves_the_source(tmp_path, capsys):
     # `rh info` describes one contract, whichever source the format names
     assert run(["--root", root, "info", "MANUSCRIPT.typ", "--json"]) == 0
     data = payload(capsys.readouterr().out, "{")
-    assert data["file"] == "MANUSCRIPT.md"
+    assert data["file"] == "DELIVERABLE"
     assert data["path"].endswith("MANUSCRIPT.typ")
     env = config.deep_merge(config.DEFAULT_ENV, {"project": {"manuscript": "docx"}})
     assert any("project.manuscript" in p for p in config.validate(env))

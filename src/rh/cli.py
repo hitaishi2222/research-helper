@@ -8,7 +8,7 @@ Commands:
   rh add task TITLE [--id ID] [--phase N] [--owner ROLE] [--state S] [--verify CMD] [--deliverable FILE] [--subtask TEXT ...]
   rh search <query> [--max N]
   rh tasks [--phase N] [--state S] [--cancelled]   # the board (cancelled in one footer line)
-  rh tasks set <id> {idle|working|complete|cancelled}
+  rh tasks set <id> [state] [--deliverable PATH] [--verify TEXT] [--owner ROLE] [--title TEXT]
   rh tasks info <id>      # one task or subtask in full (--json)
   rh tasks rm <id> [--force]   # remove a task (+subtasks) or one subtask
   rh tasks reorder <id> (--before|--after) <id>   # move a task inside its phase
@@ -17,11 +17,17 @@ Commands:
   rh workflow [--tools] [--png|--svg] [--no-render]
   rh resume / rh -r       # exec the orchestrator (model + thinking from .rh/env.json) here
   rh spawn <role> [prompt] ...   # open another role agent with the env.json command
+                                 #   --task ID links that board task to the derived report
   rh agent list|info|write|status   # role files (.rh/agents/<role>.md) and running agents
+                                 #   write <role> --refresh-clauses: append only the new clauses
+  rh checklist            # recompute .rh/CHECKLIST.md from disk (ticks kept)
   rh preflight            # reconcile board, STATUS.md and the artifacts (session start)
   rh verify [--strict]    # every claim's evidence line, and its numbers against the cited files
   rh data add|check|drop|ls   # every result linked to its script and datasheet, hashed
-  rh learn topics|search|add|show|edit|retire  # global knowledge DB by topic (mistakes/learnings/instructions/maps)
+                                 #   add --reattest --reason: same bytes, changed script
+  rh learn topics|search|add|show|edit|retire|serve  # global knowledge DB (mistakes/learnings/instructions/maps)
+                                 #   serve: the user's local web UI (add/edit/delete)
+  rh taste [list]|add|edit|delete  # the user's coding taste, same DB; ask which apply, never assume
   rh side add|ls|show|set # side projects tracked beside the main board
   rh info <FILE.md>       # what that artifact is for, who owns it, its sections
   rh skill install [--dest DIR] [--force]
@@ -192,7 +198,13 @@ def cmd_init(args, root: Path):
             print(f"  would {w}")
         if role_files:
             for rf in role_files:
-                print(f"  would keep role file {rf}")
+                text = rf.read_text(encoding="utf-8", errors="replace")
+                stale = agents_mod.CONTRACT_MARK not in text
+                print(
+                    f"  would keep role file {rf}"
+                    + ("  (older contract — `rh agent write "
+                       f"{rf.stem} --refresh-clauses` appends only the new clauses)" if stale else "")
+                )
         existing_name = ""
         if env_file.exists():
             try:
@@ -334,6 +346,19 @@ def cmd_init(args, root: Path):
         )
     else:
         print(f"  {ui.colorize('↷', ui.DIM)} kept existing role files in .rh/agents/")
+        stale_roles = [
+            r for r in agents_mod.STARTER_ROLES
+            for text in (agents_mod.read_role(root, r) or "",)
+            if text and agents_mod.CONTRACT_MARK not in text
+        ]
+        if stale_roles:
+            print(
+                ui.colorize(
+                    f"  ↷ {', '.join(stale_roles)} predate rh {__version__} — "
+                    "`rh agent write <role> --refresh-clauses` appends only the new clauses",
+                    ui.YELLOW,
+                )
+            )
     print(
         f"  {ui.colorize('✓', ui.GREEN)} .rh/CHECKLIST.md ({checklist_data['pending']} pending "
         f"— the Orchestrator's to-do list, read from its system prompt)"
@@ -354,6 +379,16 @@ def cmd_init(args, root: Path):
         print(
             ui.colorize(
                 f"  skipped (Orchestrator will ask): {', '.join(skipped)}", ui.DIM
+            )
+        )
+    taste_db = knowledge_mod.KnowledgeStore()
+    taste_count = len(taste_db.list_tastes()) if taste_db.path.exists() else 0
+    if taste_count:
+        print(
+            ui.colorize(
+                f"  · known taste: {taste_count} — `rh taste` shows them; the Orchestrator "
+                "asks which apply here, never assumes",
+                ui.DIM,
             )
         )
     print()
@@ -970,7 +1005,8 @@ def cmd_learn(args, root: Path):
     mistake (and its fix), a reusable learning, or a helpful user instruction when
     it happens — terse, one line each; skip trivial editing slips. Search the topic
     before starting related work. There is no delete: `edit` corrects an entry,
-    `retire --reason` supersedes one.
+    `retire --reason` supersedes one. `serve` opens the user's local web UI
+    (add/edit/delete) for the same DB.
     """
     store = knowledge_mod.KnowledgeStore()
     action = (getattr(args, "action", None) or "topics").lower()
@@ -1001,6 +1037,17 @@ def cmd_learn(args, root: Path):
         return 0
 
     try:
+        if action == "serve":
+            from . import kweb
+
+            port = getattr(args, "port", None)
+            kweb.serve(
+                store,
+                host=getattr(args, "host", "") or "127.0.0.1",
+                port=8765 if port is None else int(port),
+                open_browser=not getattr(args, "no_browser", False),
+            )
+            return 0
         if action == "topics":
             rows = store.topics()
             if as_json:
@@ -1133,18 +1180,138 @@ def cmd_learn(args, root: Path):
         return 1
 
 
+def _taste_line(e: dict) -> str:
+    return f"taste#{e['id']}  [{e['topic']}]  {e['rule']}"
+
+
+def _taste_block(e: dict) -> None:
+    print(_taste_line(e))
+    if e.get("why"):
+        print(f"  why: {e['why']}")
+    meta = [
+        f"tags: {', '.join(e.get('tags') or [])}" if e.get("tags") else "",
+        f"from: {e['origin']}" if e.get("origin") else "",
+        f"recorded {e.get('created_at', '')}",
+    ]
+    print(ui.colorize("  " + " · ".join(m for m in meta if m), ui.DIM))
+
+
+@with_root
+def cmd_taste(args, root: Path):
+    """`rh taste …` — the user's coding taste, kept in the global knowledge DB.
+
+    One rule per row, scoped by --topic. A taste is knowledge, not an order: at
+    the start of work the Orchestrator shows the matching rows and asks the user
+    which ones apply to this project, then writes new ones here only when the
+    user states or confirms them.
+    """
+    store = knowledge_mod.KnowledgeStore()
+    action = (getattr(args, "action", None) or "list").lower()
+    as_json = getattr(args, "json", False)
+    target = getattr(args, "target", None) or ""
+
+    def emit(entry: dict, verb: str) -> int:
+        if as_json:
+            ui.json_out(entry)
+        else:
+            print(ui.colorize(f"✓ {verb} {_taste_line(entry)}", ui.GREEN))
+        return 0
+
+    try:
+        if action == "list":
+            rows = store.list_tastes(topic=getattr(args, "topic", "") or "")
+            if as_json:
+                ui.json_out(rows); return 0
+            print(ui.banner("Taste", f"{len(rows)} recorded · db: {store.path}"))
+            if not rows:
+                print(ui.colorize('Nothing recorded — `rh taste add "<rule>" --topic <slug>`', ui.DIM)); return 0
+            for e in rows:
+                _taste_block(e); print()
+            print(ui.colorize("Ask the user which of these apply here before using them — a taste is not an instruction.", ui.DIM))
+            return 0
+        if action == "add":
+            if not target:
+                print('✗ rh taste add needs its one-line rule, e.g. "Prefer pathlib over os.path"', file=sys.stderr); return 2
+            result = store.add_taste(
+                getattr(args, "topic", "") or "", target,
+                why=getattr(args, "why", "") or "",
+                tags=getattr(args, "tag", None) or [],
+                origin=getattr(args, "origin", "") or "")
+            for w in result.get("warnings") or []:
+                print(ui.colorize(f"⚠ {w}", ui.YELLOW), file=sys.stderr if as_json else sys.stdout)
+            dup = result.get("duplicate")
+            if dup:
+                print(ui.colorize(
+                    f"⚠ taste#{dup['id']} already records this in [{dup['rule']}] — kept both; delete the stale one if this replaces it",
+                    ui.YELLOW), file=sys.stderr if as_json else sys.stdout)
+            return emit(result["entry"], "recorded")
+        if action == "edit":
+            if not target.isdigit():
+                print("✗ rh taste edit <id> [--rule|--why|--topic|--tag|--from]", file=sys.stderr); return 2
+            fields = {
+                "rule": getattr(args, "rule", None) or None,
+                "why": getattr(args, "why", None) or None,
+                "topic": getattr(args, "topic", None) or None,
+                "origin": getattr(args, "origin", None) or None,
+            }
+            if getattr(args, "tag", None):
+                fields["tags"] = list(args.tag)
+            result = store.edit_taste(int(target), **fields)
+            for w in result.get("warnings") or []:
+                print(ui.colorize(f"⚠ {w}", ui.YELLOW), file=sys.stderr if as_json else sys.stdout)
+            return emit(result["entry"], "edited")
+        if action == "delete":
+            if not target.isdigit():
+                print("✗ rh taste delete <id> — `rh taste` lists ids", file=sys.stderr); return 2
+            return emit(store.delete_taste(int(target)), "forgot")
+        print(ui.colorize("✗ rh taste {list|add|edit|delete}", ui.RED), file=sys.stderr)
+        return 2
+    except KeyError as exc:
+        print(ui.colorize(f"✗ {exc.args[0] if exc.args else exc}", ui.RED), file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
+        return 1
+
+
 @with_root
 def cmd_task_set(args, root: Path):
     store = tasks_mod.TaskStore(root)
+    fields = {k: v for k, v in (getattr(args, "fields", None) or {}).items() if v is not None}
+    reason = str(getattr(args, "reason", "") or "")
     try:
-        task = store.set_state(args.id, args.state)
+        if fields and args.state:
+            print(
+                "✗ pass a state OR fields to change (--deliverable/--verify/--owner/--title), not both",
+                file=sys.stderr,
+            )
+            return 2
+        if not fields and not args.state:
+            print(
+                "✗ nothing to change: pass a STATE, or --deliverable/--verify/--owner/--title",
+                file=sys.stderr,
+            )
+            return 2
+        task = store.set_fields(args.id, **fields) if fields else store.set_state(args.id, args.state)
     except (KeyError, ValueError) as e:
-        print(f"✗ {e}", file=sys.stderr)
+        print(ui.colorize(f"✗ {e}", ui.RED), file=sys.stderr)
         return 1
     if getattr(args, "json", False):
-        ui.json_out(task)
+        ui.json_out({**task, "reason": reason})
         return 0
-    print(f"{ui.state_label(args.state)} {task['id']} — {task.get('title', args.id)}")
+    if fields:
+        what = ", ".join(f"{k}={v!r}" for k, v in fields.items())
+        print(f"✓ {task['id']} corrected: {what}")
+        if not reason:
+            print(
+                ui.colorize(
+                    "  no --reason given — record why the old value was wrong in STATUS.md "
+                    "history (the board keeps only the new value)",
+                    ui.DIM,
+                )
+            )
+    else:
+        print(f"{ui.state_label(args.state)} {task['id']} — {task.get('title', args.id)}")
     return 0
 
 
@@ -1270,12 +1437,19 @@ def cmd_data(args, root: Path):
                 task=getattr(args, "task", "") or "",
                 replaces=getattr(args, "replaces", "") or "",
                 reason=getattr(args, "reason", "") or "",
+                reattest=bool(getattr(args, "reattest", False)),
             )
         except ValueError as exc:
             print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
             return 1
         if as_json:
             ui.json_out(entry)
+            return 0
+        if getattr(args, "reattest", False):
+            print(
+                ui.colorize(f"✓ re-attested {entry['result']}", ui.GREEN)
+                + " · the prior script/source hashes are kept in its provenance"
+            )
             return 0
         print(
             ui.colorize(f"✓ registered {entry['result']}", ui.GREEN)
@@ -1737,6 +1911,16 @@ def cmd_status(args, root: Path):
         f"{summary['working']} working · {summary['idle']} idle"
         + (f" · {summary['cancelled']} cancelled" if summary["cancelled"] else "")
     )
+    taste_db = knowledge_mod.KnowledgeStore()
+    taste_count = len(taste_db.list_tastes()) if taste_db.path.exists() else 0
+    if taste_count:
+        print(
+            ui.colorize(
+                f"known taste: {taste_count} — `rh taste` lists them; ask the user which "
+                "apply here before using them (a taste is not an instruction)",
+                ui.DIM,
+            )
+        )
     sides = _side_progress(store)
     if sides:
         print(
@@ -2143,7 +2327,7 @@ def cmd_describe(args, root: Path):
             ".rh/data.json": "result → script + datasheet(s), hashes of all three (`rh data check`)",
             ".rh/verify.json": "the last clean `rh verify` pass: file, sha256, claims, when (rule 18)",
             ".rh/sides.json": "side projects tracked beside the main board (`rh side`)",
-            "~/.config/rh-cli/knowledge.db": "global knowledge DB (mistakes/learnings/instructions/maps by topic, `rh learn`) — not in any project; RH_LEARN_DB overrides",
+            "~/.config/rh-cli/knowledge.db": "global DB: mistakes/learnings/instructions/maps by topic (`rh learn`) and the user's coding taste (`rh taste`) — not in any project; RH_LEARN_DB overrides",
             ".rh/workflow.drawio": "agent-authored workflow diagram, exported to .rh/workflow.png (rh workflow)",
             ".rh/workflow.mmd": "agent-authored mermaid fallback for the workflow diagram",
             "src/": "implementation",
@@ -2176,14 +2360,22 @@ def cmd_describe(args, root: Path):
             "rules) — read it before writing the file",
         },
         "learn": {
-            "command": "rh learn add|search|topics|show|edit|retire ...",
+            "command": "rh learn add|search|topics|show|edit|retire|serve ...",
             "note": "cross-project knowledge by --topic slug, in ~/.config/rh-cli/knowledge.db. "
             "Record a real mistake (+fix), a reusable learning, or a helpful user instruction "
             "terse and as it happens (skip trivial edits); search the topic before related work. "
             "Map rows hold problem → steps → variations per approach and may start open. "
-            "No delete: edit corrects, retire --reason supersedes.",
+            "No delete from an agent: edit corrects, retire --reason supersedes; "
+            "`rh learn serve` is the user's local web UI (add/edit/delete).",
             "kinds": list(knowledge_mod.KINDS),
             "db": str(knowledge_mod.db_path()),
+            "taste": {
+                "command": "rh taste [list] | add | edit | delete",
+                "note": "the user's coding taste, one rule per --topic slug, same DB. "
+                "At the start of work show the matching rows and ask which apply; "
+                "a taste is not an instruction until the user confirms it. "
+                "Record a new one only when the user states or confirms it.",
+            },
         },
         "spawn": {
             "command": 'rh spawn <role> "<instructions>" [--inline] [--dry-run]',
@@ -2224,6 +2416,9 @@ def cmd_describe(args, root: Path):
     print(f"\n{ui.colorize('Knowledge (rh learn):', ui.BOLD)}")
     print(f"  {info['learn']['command']}")
     print(f"  {info['learn']['note']}")
+    print(f"\n{ui.colorize('Taste (rh taste):', ui.BOLD)}")
+    print(f"  {info['learn']['taste']['command']}")
+    print(f"  {info['learn']['taste']['note']}")
     print(f"\n{ui.colorize('Spawning (commands come from .rh/env.json):', ui.BOLD)}")
     print(
         "  rh resume / rh -r       orchestrator here, model+thinking from "
@@ -2446,6 +2641,24 @@ def cmd_doctor(args, root: Path):
 def cmd_agent(args, root: Path):
     """`rh agent {list|info|write|status}` — the per-role agent files."""
     role = (getattr(args, "role", None) or "").strip().lower()
+    if args.mode == "write" and getattr(args, "refresh_clauses", False):
+        roles = [role] if role else list(
+            agents_mod.list_roles(root) if paths.rh_dir(root).exists() else agents_mod.STARTER_ROLES
+        )
+        report: dict[str, list[str]] = {}
+        for r in roles:
+            p, added = agents_mod.write_refreshed(root, r)
+            report[r] = added
+            if not getattr(args, "json", False):
+                if added:
+                    print(ui.colorize(f"✓ {p} — {len(added)} change(s) applied", ui.GREEN))
+                    for line in added:
+                        print(ui.colorize(f"  + {line}", ui.DIM))
+                else:
+                    print(ui.colorize(f"↷ {r}: current (nothing missing)", ui.DIM))
+        if getattr(args, "json", False):
+            ui.json_out({"refreshed": report})
+        return 0
     if args.mode == "write":
         if role:
             before = agents_mod.read_role(root, role)
@@ -2879,6 +3092,37 @@ def cmd_handoff(args, root: Path):
 
 
 @with_root
+def cmd_checklist(args, root: Path):
+    """`rh checklist` — recompute `.rh/CHECKLIST.md` from disk, manual ticks kept.
+
+    The checklist is the Orchestrator's to-do list, so keeping it current must not
+    cost `rh init --force` (which archives env.json/tasks.json). Nothing else is
+    written.
+    """
+    if not paths.rh_dir(root).exists():
+        print(
+            ui.colorize(
+                f"✗ not initialized: {root} has no .rh/ — run `rh init` first", ui.RED
+            ),
+            file=sys.stderr,
+        )
+        return 1
+    dest, data = checklist_mod.write_checklist(root)
+    if getattr(args, "json", False):
+        ui.json_out({"file": str(dest), **data})
+        return 0
+    print(
+        ui.colorize(
+            f"✓ {dest} — {data['pending']} pending · {data['phase_name']}", ui.GREEN
+        )
+    )
+    for item in data["items"]:
+        if item["status"] == "pending":
+            print(f"  [ ] {item['id']}  {item['label']}")
+    return 0
+
+
+@with_root
 def cmd_spawn(args, root: Path):
     """`rh spawn <role|terminal> [instructions]` — open a role agent or a shell terminal."""
     if (args.agent or "").strip().lower() == "terminal":
@@ -2933,31 +3177,26 @@ def cmd_spawn(args, root: Path):
         extra = f"{extra}\n{text}".strip() if extra else text
     name = env.get("project", {}).get("name") or "untitled"
     store = tasks_mod.TaskStore(root)
-    # The name keys the brief, the report and the state file, so a second agent
-    # of one role can never overwrite the first (SKILL.md rule 15 / §5).
-    agent_name = spawn_mod.derive_name(root, env, role, getattr(args, "name", None) or "")
-    brief = agentstate_mod.brief_path(root, agent_name)
-    brief_rel = f"{paths.RH_DIR}/briefs/{agent_name}.md"
-    report_rel = f"{paths.RH_DIR}/reports/{agent_name}.md"
-    prompt = spawn_mod.build_role_prompt(
-        root, env, role, store, extra=extra, agent_name=agent_name
-    )
-    if not getattr(args, "dry_run", False):  # --dry-run writes nothing
-        brief.parent.mkdir(parents=True, exist_ok=True)
-        brief.write_text(prompt + "\n", encoding="utf-8")
-        (paths.rh_dir(root) / "reports").mkdir(parents=True, exist_ok=True)
-    # One line, so a long brief is never pasted (and never half-pasted) by hand:
-    # the harness submits this itself, and the agent reads the file.
-    launch = f"Read {brief_rel} and execute it."
-    plan = spawn_mod.launch_plan(root, env, role, launch, brief, agent_name=agent_name)
-    plan["brief"] = brief_rel
-    plan["report"] = report_rel
-    if plan["argv"] is None:
-        if plan.get("error"):
-            print(ui.colorize(f"✗ {plan['error']}", ui.RED), file=sys.stderr)
-        for note in plan["notes"]:
-            print(ui.colorize(f"⚠ {note}", ui.YELLOW), file=sys.stderr)
-        return 1
+    # The board task this agent works: `--task` pins the link, and the task's
+    # deliverable is then the report this spawn derives (a task pointed at a
+    # previous agent's report goes stale the moment that agent closes).
+    task_id = str(getattr(args, "task", None) or "").strip()
+    task: dict | None = None
+    if task_id:
+        task = store.get(task_id)
+        if task is None:
+            print(f"✗ no task {task_id} — `rh tasks` lists the board", file=sys.stderr)
+            return 2
+        if str(task.get("owner") or "").lower() != role:
+            print(
+                ui.colorize(
+                    f"✗ {task_id} is owned by {task.get('owner') or '?'}, not {role} — "
+                    "fix the owner first (`rh tasks set <id> --owner " + role + "`)",
+                    ui.RED,
+                ),
+                file=sys.stderr,
+            )
+            return 2
     # Budget: agents.count is a ceiling on concurrent agents (SKILL.md §5).
     budget = int((env.get("agents") or {}).get("count") or 1)
     running = spawn_mod.running_count(root)
@@ -2972,6 +3211,43 @@ def cmd_spawn(args, root: Path):
             ),
             file=sys.stderr,
         )
+        return 1
+    # Derive the name and write the brief under the project lock: two concurrent
+    # spawns of one role must not derive the same name (both panes would share
+    # one brief and one identity). The brief itself reserves the name —
+    # `derive_name` counts brief files as well as state files.
+    with paths.locked(root):
+        agent_name = spawn_mod.derive_name(root, env, role, getattr(args, "name", None) or "")
+        brief = agentstate_mod.brief_path(root, agent_name)
+        brief_rel = f"{paths.RH_DIR}/briefs/{agent_name}.md"
+        report_rel = f"{paths.RH_DIR}/reports/{agent_name}.md"
+        prompt = spawn_mod.build_role_prompt(
+            root, env, role, store, extra=extra, agent_name=agent_name,
+            task_id=task["id"] if task else "",
+        )
+        if not getattr(args, "dry_run", False):  # --dry-run writes nothing
+            brief.parent.mkdir(parents=True, exist_ok=True)
+            brief.write_text(prompt + "\n", encoding="utf-8")
+            (paths.rh_dir(root) / "reports").mkdir(parents=True, exist_ok=True)
+    if task is not None and not getattr(args, "dry_run", False):
+        # `rh spawn <role> --task <id>`: the task now delivers this report, not
+        # the closed agent's report path it may have carried.
+        try:
+            task = store.set_fields(task["id"], deliverable=report_rel)
+        except (KeyError, ValueError) as exc:
+            print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
+            return 1
+    # One line, so a long brief is never pasted (and never half-pasted) by hand:
+    # the harness submits this itself, and the agent reads the file.
+    launch = f"Read {brief_rel} and execute it."
+    plan = spawn_mod.launch_plan(root, env, role, launch, brief, agent_name=agent_name)
+    plan["brief"] = brief_rel
+    plan["report"] = report_rel
+    if plan["argv"] is None:
+        if plan.get("error"):
+            print(ui.colorize(f"✗ {plan['error']}", ui.RED), file=sys.stderr)
+        for note in plan["notes"]:
+            print(ui.colorize(f"⚠ {note}", ui.YELLOW), file=sys.stderr)
         return 1
     preview = spawn_mod.spawn_preview(root, env, role, plan)
     notes = plan["notes"] + preview["notes"]
@@ -2997,6 +3273,7 @@ def cmd_spawn(args, root: Path):
                 "thinking": plan["thinking"],
                 "skills": plan["skills"],
                 "agents_count": (env.get("agents") or {}).get("count"),
+                "task": task["id"] if task else "",
                 "notes": notes,
                 "error": plan.get("error", ""),
                 "spawned": False,
@@ -3215,12 +3492,21 @@ def cmd_info(args, root: Path):
         return 1
     spec = artifacts_mod.ARTIFACTS[key]
     path = paths.artifact_path(root, key)
-    if key == "MANUSCRIPT.md":
-        # the contract is shared; the configured format names the actual source
+    if key == "DELIVERABLE":
+        # the contract is shared; the configured kind names the actual source
         path, _fmt = verify_mod.candidate(root)
     exists = path.exists()
     if getattr(args, "json", False):
-        ui.json_out({"file": key, "path": str(path), "exists": exists, **spec})
+        ui.json_out(
+            {
+                "file": key,
+                "path": str(path),
+                "exists": exists,
+                **({"kind": config.deliverable_kind(config.load_env(root))}
+                   if key == "DELIVERABLE" else {}),
+                **spec,
+            }
+        )
         return 0
     if getattr(args, "template", False):
         print(spec["template"])
@@ -3228,6 +3514,13 @@ def cmd_info(args, root: Path):
     print(ui.banner(key, f"{spec['phase']} · owner: {spec['owner']}"))
     print(spec["purpose"])
     print()
+    if key == "DELIVERABLE":
+        env = config.load_env(root)
+        print(
+            f"{ui.colorize('kind:', ui.DIM)} {config.deliverable_kind(env)}"
+            f"  {ui.colorize('file:', ui.DIM)} {path.name}"
+            f"  (`rh env set project.deliverable=...`)"
+        )
     print(
         f"{ui.colorize('location:', ui.DIM)} {spec['location']}"
         f"  {ui.colorize('now:', ui.DIM)} {path} ({'exists' if exists else 'not created yet'})"
@@ -3498,17 +3791,35 @@ def tasks_board(
     )
 
 
-@tasks_app.command("set", help="change a task or subtask state")
+@tasks_app.command("set", help="change a task's state, or correct its deliverable/verify/owner/title")
 def tasks_set(
     ctx: typer.Context,
     task_id: Annotated[str, typer.Argument(metavar="ID")],
-    state: Annotated[str, typer.Argument(metavar="STATE")],
+    state: Annotated[str | None, typer.Argument(metavar="[STATE]")] = None,
+    deliverable: Annotated[str | None, typer.Option("--deliverable", help="correct the declared deliverable path")] = None,
+    verify: Annotated[str | None, typer.Option("--verify", help="correct the verification command or check")] = None,
+    owner: Annotated[str | None, typer.Option("--owner")] = None,
+    title: Annotated[str | None, typer.Option("--title")] = None,
+    risk: Annotated[str | None, typer.Option("--risk")] = None,
+    timebox: Annotated[str | None, typer.Option("--timebox")] = None,
+    kind: Annotated[str | None, typer.Option("--kind")] = None,
+    reason: Annotated[
+        str | None,
+        typer.Option("--reason", help="why the declared value was wrong (recorded in STATUS-ready form)"),
+    ] = None,
     root: RootOpt = None,
     as_json: JsonOpt = False,
 ):
     _pick(state, tasks_mod.TASK_STATES, "state")
+    fields = {k: v for k, v in (
+        ("deliverable", deliverable), ("verify", verify), ("owner", owner),
+        ("title", title), ("risk", risk), ("timebox", timebox), ("kind", kind),
+    ) if v is not None}
     raise typer.Exit(
-        cmd_task_set(_ns(ctx, root, as_json, id=task_id, state=state))
+        cmd_task_set(
+            _ns(ctx, root, as_json, id=task_id, state=state, fields=fields,
+                reason=reason or "")
+        )
     )
 
 
@@ -3645,6 +3956,13 @@ def spawn(
             help="force the agent-name suffix; uniqueness is automatic (`-2`, `-3` …)",
         ),
     ] = None,
+    task: Annotated[
+        str | None,
+        typer.Option(
+            "--task",
+            help="board task this agent works; its deliverable becomes the derived report path",
+        ),
+    ] = None,
     root: RootOpt = None,
     as_json: JsonOpt = False,
 ):
@@ -3655,7 +3973,7 @@ def spawn(
                 ctx, root, as_json,
                 agent=agent, text=text or [], prompt=prompt,
                 prompt_file=prompt_file, inline=inline, dry_run=dry_run,
-                split=split, force=force, name=agent_name,
+                split=split, force=force, name=agent_name, task=task,
             )
         )
     )
@@ -3695,14 +4013,26 @@ def agent_info(
     raise typer.Exit(cmd_agent(_ns(ctx, root, as_json, mode="info", role=role)))
 
 
-@agent_app.command("write", help="create missing role files (edited files are kept)")
+@agent_app.command("write", help="create missing role files (edited files are kept), or --refresh-clauses")
 def agent_write(
     ctx: typer.Context,
     role: Annotated[str | None, typer.Argument(help="one role, or every missing starter role")] = None,
+    refresh_clauses: Annotated[
+        bool,
+        typer.Option(
+            "--refresh-clauses",
+            help="append only the clause lines the running scaffold added; project lines are kept",
+        ),
+    ] = False,
     root: RootOpt = None,
     as_json: JsonOpt = False,
 ):
-    raise typer.Exit(cmd_agent(_ns(ctx, root, as_json, mode="write", role=role)))
+    raise typer.Exit(
+        cmd_agent(
+            _ns(ctx, root, as_json, mode="write", role=role,
+                refresh_clauses=refresh_clauses)
+        )
+    )
 
 
 @agent_app.command("status", help="per agent: open | done | blocked | failed | closed, plus its report")
@@ -3783,6 +4113,11 @@ def handoff(
     raise typer.Exit(cmd_handoff(_ns(ctx, root, as_json, clear=clear)))
 
 
+@app.command("checklist", help="recompute .rh/CHECKLIST.md from disk (manual ticks kept)")
+def checklist_cmd(ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = False):
+    raise typer.Exit(cmd_checklist(_ns(ctx, root, as_json)))
+
+
 @app.command("preflight", help="reconcile phase, STATUS.md and the board before you ask the user anything")
 def preflight(
     ctx: typer.Context,
@@ -3805,7 +4140,7 @@ def verify(
     raise typer.Exit(cmd_verify(_ns(ctx, root, as_json, strict=strict)))
 
 
-@app.command("data", help="every result's provenance: rh data add|check|drop|ls")
+@app.command("data", help="every result's provenance: rh data add|check|drop|ls (--reattest keeps a changed script on record)")
 def data(
     ctx: typer.Context,
     action: Annotated[str, typer.Argument(help="add|check|drop|ls")] = "ls",
@@ -3824,8 +4159,16 @@ def data(
             help="older run this one replaces (archived + superseded with --reason)",
         ),
     ] = None,
+    reattest: Annotated[
+        bool,
+        typer.Option(
+            "--reattest",
+            help="re-register the same result bytes after its script/datasheet changed (needs --reason)",
+        ),
+    ] = False,
     reason: Annotated[
-        str, typer.Option("--reason", help="why the replaced run is superseded")
+        str,
+        typer.Option("--reason", help="why the replaced run is superseded, or what changed for --reattest"),
     ] = "",
     root: RootOpt = None,
     as_json: JsonOpt = False,
@@ -3837,6 +4180,7 @@ def data(
                 ctx, root, as_json,
                 action=action, result=result, script=script, source=source or [],
                 note=note, task=task, replaces=replaces or "", reason=reason,
+                reattest=reattest,
             )
         )
     )
@@ -3866,10 +4210,10 @@ def side(
     )
 
 
-@app.command("learn", help="global knowledge DB (mistakes/learnings/instructions/maps): rh learn topics|search|add|show|edit|retire")
+@app.command("learn", help="global knowledge DB (mistakes/learnings/instructions/maps): rh learn topics|search|add|show|edit|retire|serve")
 def learn(
     ctx: typer.Context,
-    action: Annotated[str, typer.Argument(help="topics|search|add|mistakes|learnings|instructions|map|show|edit|retire")] = "topics",
+    action: Annotated[str, typer.Argument(help="topics|search|add|mistakes|learnings|instructions|map|show|edit|retire|serve")] = "topics",
     kind: Annotated[str | None, typer.Argument(help="mistake|learning|instruction|map (add/show/edit/retire), or step|vary for map")] = None,
     target: Annotated[str | None, typer.Argument(help="title (add) | query (search) | id (show/edit/retire)")] = None,
     topic: Annotated[str, typer.Option("--topic", help="domain slug, e.g. photonics; list with `rh learn topics`")] = "",
@@ -3888,12 +4232,15 @@ def learn(
     reason: Annotated[str, typer.Option("--reason", help="(retire) why this no longer holds")] = "",
     superseded_by: Annotated[str, typer.Option("--superseded-by", help="(retire) replacement as kind:id, e.g. mistake:4")] = "",
     kind_filter: Annotated[str, typer.Option("--kind", help="(search) restrict to one kind")] = "",
+    port: Annotated[int, typer.Option("--port", help="(serve) loopback port; 0 picks a free one")] = 8765,
+    host: Annotated[str, typer.Option("--host", help="(serve) bind address — loopback only")] = "127.0.0.1",
+    no_browser: Annotated[bool, typer.Option("--no-browser", help="(serve) do not open a browser")] = False,
     retired: Annotated[bool, typer.Option("--retired", help="also list retired entries")] = False,
     open_only: Annotated[bool, typer.Option("--open", help="(map list) only unsolved (no steps) problems")] = False,
     root: RootOpt = None,
     as_json: JsonOpt = False,
 ):
-    _pick(action, ("topics", "search", "add", "mistakes", "learnings", "instructions", "map", "show", "edit", "retire"), "action")
+    _pick(action, ("topics", "search", "add", "mistakes", "learnings", "instructions", "map", "show", "edit", "retire", "serve"), "action")
     if kind and action != "search":
         _pick(kind, (*knowledge_mod.KINDS, "step", "vary"), "kind")
     if kind_filter:
@@ -3906,7 +4253,30 @@ def learn(
                 problem=problem, approach=approach, step=step or [],
                 when=when or [], then=then or [], reason=reason,
                 superseded_by=superseded_by, kind_filter=kind_filter,
-                retired=retired, open_only=open_only)
+                retired=retired, open_only=open_only, port=port, host=host,
+                no_browser=no_browser)
+        )
+    )
+
+
+@app.command("taste", help="the user's coding taste DB: rh taste list|add|edit|delete")
+def taste(
+    ctx: typer.Context,
+    action: Annotated[str, typer.Argument(help="list|add|edit|delete")] = "list",
+    target: Annotated[str | None, typer.Argument(help="the one-line rule (add) | id (edit/delete)")] = None,
+    topic: Annotated[str, typer.Option("--topic", help="domain slug, e.g. python|photonics; `list` filters by it")] = "",
+    rule: Annotated[str | None, typer.Option("--rule", help="(edit) replacement rule")] = None,
+    why: Annotated[str, typer.Option("--why", help="why the user wants it (a one-line rationale)")] = "",
+    tag: Annotated[list[str] | None, typer.Option("--tag", help="tag; repeatable (edit: replaces all tags)")] = None,
+    origin: Annotated[str, typer.Option("--from", help="who/where this was recorded")] = "",
+    root: RootOpt = None,
+    as_json: JsonOpt = False,
+):
+    _pick(action, ("list", "add", "edit", "delete"), "action")
+    raise typer.Exit(
+        cmd_taste(
+            _ns(ctx, root, as_json, action=action, target=target, topic=topic,
+                rule=rule, why=why, tag=tag or [], origin=origin)
         )
     )
 
@@ -3959,6 +4329,7 @@ KNOWN_CMDS = {
     "agent",
     "log",
     "handoff",
+    "checklist",
     "preflight",
     "verify",
     "data",

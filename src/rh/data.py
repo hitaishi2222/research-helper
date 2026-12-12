@@ -141,8 +141,15 @@ class DataStore:
         task: str = "",
         replaces: str = "",
         reason: str = "",
+        reattest: bool = False,
     ) -> dict:
-        """Register `result` with its script and datasheets; optionally replace a run."""
+        """Register `result` with its script and datasheets; optionally replace a run.
+
+        `reattest` re-registers the *same* result bytes after its script or a
+        datasheet changed (an assert added, a docstring, a speed-up): the old
+        hashes move into `provenance` with the reason, so the record shows a
+        re-attestation rather than a silent rewrite.
+        """
         data = self.load(strict=True)
         rpath = _abs(self.root, result)
         if not rpath.is_file():
@@ -189,7 +196,12 @@ class DataStore:
 
         digest, rmeta = _hash(rpath)
         entry = self._current(data, rkey)
+        known = entry is not None
         if entry is None:
+            if reattest:
+                raise ValueError(
+                    f"{result} is not registered — nothing to re-attest; add it normally"
+                )
             entry = {"result": rkey, "state": "current", "registered_at": now_iso()}
             data["entries"].append(entry)
         elif entry.get("sha256") != digest:
@@ -198,12 +210,33 @@ class DataStore:
                 f"file, then `rh data add <new> --replaces {rkey} --reason '...'`; "
                 "an overwritten result has no provenance"
             )
+        elif reattest and not str(reason).strip():
+            raise ValueError(
+                "--reattest needs --reason: say what changed in the script or "
+                "datasheet, so the record keeps why the same bytes are re-attested"
+            )
         script_digest, smeta = _hash(spath)
         source_hashes: dict[str, str] = {}
         source_meta: dict[str, dict] = {}
         for src in srcs:
             key = _rel(self.root, _abs(self.root, src))
             source_hashes[key], source_meta[key] = _hash(_abs(self.root, src))
+        if known and (
+            entry.get("script_sha256") != script_digest
+            or (entry.get("source_sha256") or {}) != source_hashes
+        ):
+            # A script/datasheet edit after the run: keep the prior attestation
+            # visible instead of overwriting it silently.
+            entry.setdefault("provenance", []).append(
+                {
+                    "at": now_iso(),
+                    "kind": "reattest" if reattest else "repin",
+                    "reason": str(reason).strip(),
+                    "script": entry.get("script", ""),
+                    "script_sha256": entry.get("script_sha256", ""),
+                    "source_sha256": entry.get("source_sha256") or {},
+                }
+            )
         entry.update(
             {
                 "script": _rel(self.root, spath),

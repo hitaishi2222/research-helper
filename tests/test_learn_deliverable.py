@@ -191,4 +191,4 @@ def test_notes_are_exempt_from_the_phase8_gate(tmp_path):
 
 def test_info_resolves_every_deliverable_source():
     for name in ("REPORT.md", "REPORT.typ", "SLIDES.md", "NOTES.md", "LETTER.tex"):
-        assert artifacts.resolve(name) == "MANUSCRIPT.md", name
+        assert artifacts.resolve(name) == "DELIVERABLE", name

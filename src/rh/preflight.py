@@ -11,6 +11,7 @@ It never writes: fixing a source stays the Orchestrator's own work.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -30,6 +31,30 @@ def _task_time(value: str) -> float | None:
 def _deliverable_path(root: Path, value: str) -> Path:
     p = Path(value)
     return p if p.is_absolute() else root / p
+
+
+def deliverable_paths(value: str | list | None) -> list[str]:
+    """Every path a task's `deliverable` names.
+
+    A step can produce more than one file (a table and its figure), so the field
+    accepts a list or a `,`/`;`/newline-separated string. A single path keeps
+    reading as one path.
+    """
+    if not value:
+        return []
+    if isinstance(value, list):
+        return [str(v).strip() for v in value if str(v).strip()]
+    return [part.strip() for part in re.split(r"[;,]|\n", str(value)) if part.strip()]
+
+
+def _not_before_task(task: dict) -> float | None:
+    """The moment the deliverable must not predate: the task's own creation.
+
+    `updated_at` is the wrong bar: completing the task bumps it to now, so a
+    report written just before `rh agent done` (the normal order) always looks
+    stale. Creation is the moment the work was owed.
+    """
+    return _task_time(str(task.get("created_at") or task.get("updated_at") or ""))
 
 
 def check(root: Path, env: dict | None = None) -> dict:
@@ -112,36 +137,42 @@ def check(root: Path, env: dict | None = None) -> dict:
             rule=11,
         )
 
-    # 2. complete tasks must have their declared deliverable on disk, and it must
-    #    not predate the task itself. No mtime heuristics beyond a declared file.
+    # 2. complete tasks must have their declared deliverables on disk, and none
+    #    may predate the task itself. No mtime heuristics beyond declared files.
     undeclared: list[str] = []
     for task in store.list():
         if task.get("state") != "complete":
             continue
-        deliverable = str(task.get("deliverable") or "").strip()
-        if not deliverable:
+        declared = deliverable_paths(task.get("deliverable"))
+        if not declared:
             undeclared.append(str(task["id"]))
             continue
-        path = _deliverable_path(root, deliverable)
-        if not path.exists():
-            add(
-                f"deliverable-missing:{task['id']}",
-                "error",
-                "artifacts",
-                f"{task['id']} is complete but {deliverable} does not exist",
-                rule=7,
-            )
-            continue
-        claimed = _task_time(task.get("updated_at") or "")
-        if claimed is not None and path.stat().st_mtime < claimed:
-            add(
-                f"deliverable-stale:{task['id']}",
-                "error",
-                "artifacts",
-                f"{task['id']} is complete but {deliverable} predates the task — "
-                "regenerate it or reopen the task",
-                rule=7,
-            )
+        owed = _not_before_task(task)
+        for deliverable in declared:
+            path = _deliverable_path(root, deliverable)
+            if not path.exists():
+                add(
+                    f"deliverable-missing:{task['id']}",
+                    "error",
+                    "artifacts",
+                    f"{task['id']} is complete but {deliverable} does not exist",
+                    rule=7,
+                )
+                continue
+            # An agent report is written before `rh agent done`, by design; the
+            # report is the evidence that the work finished, not a stale copy.
+            if str(deliverable).replace("\\", "/").startswith(f"{paths.RH_DIR}/reports/"):
+                continue
+            if owed is not None and path.stat().st_mtime < owed:
+                add(
+                    f"deliverable-stale:{task['id']}",
+                    "error",
+                    "artifacts",
+                    f"{task['id']} is complete but {deliverable} predates the task — "
+                    "regenerate it, or point the task at what it actually produced "
+                    "(`rh tasks set <id> --deliverable <path> --reason ...`)",
+                    rule=7,
+                )
     if undeclared:
         add(
             "deliverable-undeclared",

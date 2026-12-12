@@ -170,9 +170,9 @@ def check(root: Path, env: dict | None = None) -> dict:
             "detail": (
                 "every role file names the running contract"
                 if not stale
-                else f"{', '.join(stale)} predate rh {__version__} — append the new "
-                     "clauses with the user (SKILL.md §10); `rh init --force` refreshes "
-                     "only untouched scaffolds"
+                else f"{', '.join(stale)} predate rh {__version__} — run "
+                     "`rh agent write <role> --refresh-clauses` (appends only the missing "
+                     "clauses, keeps the project's lines), or edit with the user (SKILL.md §10)"
             ),
         })
 

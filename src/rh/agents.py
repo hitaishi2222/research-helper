@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 from . import __version__, paths
@@ -315,14 +316,18 @@ Tailor for this project (Orchestrator, with the user — edit this file, keep th
 CONTRACT_MARK = f"contract: rh {__version__}"
 
 
+def _contract_marker() -> str:
+    return (
+        f"{CONTRACT_MARK} — update this file with the user when rh changes "
+        "(`rh doctor` warns when it is stale)"
+    )
+
+
 def default_content(role: str) -> str:
     """Starter content for a role file: role + boundary, generalized (no project facts)."""
     role = (role or "").strip().lower()
     body = _body(role)
-    marker = (
-        f"{CONTRACT_MARK} — update this file with the user when rh changes "
-        "(`rh doctor` warns when it is stale)"
-    )
+    marker = _contract_marker()
     # under the role heading, so `rh agent info` still opens with the title
     if body.startswith("# ") and "\n" in body:
         title, rest = body.split("\n", 1)
@@ -522,6 +527,118 @@ def write_one(root: Path, role: str) -> Path:
         manifest[role] = _digest(content)
         _write_manifest(root, manifest)
     return p
+
+
+# --- three-way clause refresh -------------------------------------------------
+# A tailored role file keeps the project's lines but freezes the clauses shipped
+# after it was written. There is no stored copy of the old scaffold, so the old
+# clauses are recovered by aligning the file with the current scaffold: the
+# shared runs are the scaffold lines it still carries, the gaps are the project's
+# own lines. Anything the scaffold added since is inserted at its place, and the
+# contract marker is rewritten — additive only, never a rewrite of user text.
+
+# Any release's marker, so a refresh replaces it instead of stacking a second one.
+_CONTRACT_LINE = re.compile(r"^\s*contract:\s*rh\s+\d+\.\d+\.\d+.*$")
+
+
+def refresh_clauses(text: str, role: str) -> tuple[str, list[str]]:
+    """Append the current scaffold's missing clauses to a tailored role file.
+
+    Returns `(new_text, changed)`; `changed` is empty when the file already
+    matches the running contract. A clause is placed after the scaffold line it
+    follows, so the file's own lines keep their order and text; a block already
+    present is never repeated.
+    """
+    from difflib import SequenceMatcher
+
+    scaffold = default_content(role)
+    role = (role or "").strip().lower()
+    old = [line for line in text.splitlines() if not _CONTRACT_LINE.match(line)]
+    new = [line for line in scaffold.splitlines() if not _CONTRACT_LINE.match(line)]
+    # the file's last line matching a scaffold line: where a block of that
+    # scaffold lands in a tailored file that may have its own additions
+    last = {}
+    for i, line in enumerate(old):
+        if line.strip():
+            last[line.strip()] = i
+    blocks: list[tuple[str, list[str]]] = []
+    for tag, _i1, _i2, j1, j2 in SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if tag not in ("insert", "replace") or j1 == 0:
+            continue  # a title is never a clause anchor
+        block = new[j1:j2]
+        if not any(line.strip() for line in block):
+            continue
+        anchor = new[j1 - 1].strip()
+        if last.get(anchor) is None:
+            continue  # the anchor itself is a line this file does not carry
+        if tag == "replace":
+            if _i2 > _i1:
+                continue  # the file has its own line there, not a gap
+            following = new[j2].strip() if j2 < len(new) else ""
+            if following and following not in last:
+                continue
+        blocks.append((anchor, block))
+    claw = [line for line in new if line.strip() == "Rules carried into every session:"]
+    if claw and "Rules carried into every session:" not in text:
+        # a pre-contract scaffold: the whole clause section is new to this file
+        anchor = next((line.strip() for line in reversed(old) if line.startswith("May not:")), "")
+        start = next((i for i, line in enumerate(new)
+                      if line.strip() == "Rules carried into every session:"), None)
+        if start is not None and anchor in last:
+            body = new[start:]
+            cut = next((i for i, line in enumerate(body)
+                        if line.strip().startswith("The launch command for this role")), len(body))
+            blocks.append((anchor, body[:cut]))
+    added: list[str] = []
+    inserts: dict[int, list[str]] = {}
+    for anchor, block in blocks:
+        fresh = [line for line in block
+                 if line.strip() and line.strip() not in {l.strip() for l in old}]
+        if not fresh:
+            continue
+        inserts.setdefault(last[anchor], []).extend(block)
+        added.extend(line for line in fresh if line.strip())
+    marker = _contract_marker()
+    stale_marker = next(
+        (line.strip() for line in text.splitlines()
+         if _CONTRACT_LINE.match(line) and CONTRACT_MARK not in line),
+        "",
+    )
+    changes: list[str] = []
+    if stale_marker:
+        changes.append(f"contract: rh {__version__} (was {stale_marker.split('—')[0].strip()})")
+    changes.extend(added)
+    out: list[str] = []
+    placed = False
+    skip = -1
+    for i, line in enumerate(old):
+        if i == skip:
+            continue  # the blank the marker already accounts for
+        out.append(line)
+        for extra in inserts.get(i, []):
+            out.append(extra)
+        if not placed and line.startswith("# "):
+            if i + 1 < len(old) and not old[i + 1].strip():
+                skip = i + 1
+            out.append("")
+            out.append(marker)
+            placed = True
+    if not placed:
+        out = [marker, "", *out]
+    return "\n".join(out) + "\n", changes
+
+
+def write_refreshed(root: Path, role: str) -> tuple[Path, list[str]]:
+    """Apply `refresh_clauses` to one role file, archiving the old bytes first."""
+    p = _resolve_existing(root, role) or role_file(root, role)
+    text = p.read_text(encoding="utf-8") if p.exists() else ""
+    if not p.exists():  # nothing to refresh: a missing file is write_one's job
+        return write_one(root, role), []
+    new_text, added = refresh_clauses(text, role)
+    if new_text != text:
+        paths.backup_file(root, p)
+        p.write_text(new_text, encoding="utf-8")
+    return p, added
 
 
 def role_file_info(root: Path, role: str) -> dict:

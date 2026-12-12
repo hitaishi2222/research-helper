@@ -227,6 +227,38 @@ class TaskStore:
         return moving
 
     @paths.serialized
+    def set_fields(self, task_id: str, **fields) -> dict:
+        """Correct a task's declared facts (`deliverable`, `verify`, `owner`, `title`).
+
+        A wrong path or check is fixed here, never by hand-editing `tasks.json`
+        outside rm/reorder (SKILL.md §1). State moves through `set_state`.
+        """
+        allowed = {"deliverable", "verify", "owner", "title", "risk", "timebox", "kind"}
+        bad = set(fields) - allowed
+        if bad:
+            raise ValueError(
+                f"cannot change {', '.join(sorted(bad))} — allowed: {', '.join(sorted(allowed))}"
+            )
+        updates = {k: v for k, v in fields.items() if v is not None}
+        if not updates:
+            raise ValueError("nothing to change — pass --deliverable/--verify/--owner/--title")
+        data = self.load(strict=True)
+        for t in data["tasks"]:
+            if t["id"] == task_id:
+                t.update({k: str(v).strip() for k, v in updates.items()})
+                t["updated_at"] = now_iso()
+                self.save(data)
+                return t
+            for st in t.get("subtasks", []):
+                if st["id"] == task_id:
+                    if set(updates) - {"title"}:
+                        raise ValueError(f"{task_id} is a subtask — only its title can change")
+                    st.update({k: str(v).strip() for k, v in updates.items()})
+                    self.save(data)
+                    return {**st, "parent": t["id"], "subtask": True}
+        raise KeyError(f"no task {task_id}")
+
+    @paths.serialized
     def set_state(self, task_id: str, state: str) -> dict:
         if state not in TASK_STATES:
             raise ValueError(f"state must be one of {TASK_STATES}, got {state!r}")

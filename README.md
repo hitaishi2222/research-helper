@@ -70,6 +70,9 @@ rh describe                 # the map an agent reads
 rh resume --dry-run         # the exact command the orchestrator would start
 rh spawn researcher "implement S07 of PLAN.md"
 rh info PLAN.md             # what that file is for, its sections, its template
+rh checklist                # recompute the Orchestrator's to-do list from disk
+rh taste                    # the coding taste recorded for you (asked, never assumed)
+rh learn serve              # local web UI over the cross-project knowledge DB
 ```
 
 The Orchestrator (your agent) interviews you for the environment and writes
@@ -86,7 +89,7 @@ A tool on `PATH` does not mean this project should use it.
    notes, logs, tasks and every result;
 3. `rh skill install --force` when `rh init --force` reports the installed skill
    is older than the build;
-4. `rh doctor`, then record the new version in `.rh/ENVIRONMENT.md`.
+4. `rh doctor`, then record the new version in `.rh/ENVIRONMENT.md`. A tailored role file that predates the contract is migrated by `rh agent write <role> --refresh-clauses` — it appends only the clause lines the scaffold added and keeps every project line.
 
 ---
 
@@ -103,30 +106,37 @@ A tool on `PATH` does not mean this project should use it.
 | `rh add layout <heading> [-m BODY]` | append to `OUTPUT_LAYOUT.md` (patterns + our layout) |
 | `rh add gaps\|problem\|plan\|status\|manuscript <heading> [-m BODY]` | same for the other artifacts |
 | `rh add log --role R --title T [-m BODY]` | §7 log file |
-| `rh add task "title" [--id S01] [--phase N] [--owner ROLE] [--state idle\|working\|complete\|cancelled] [--verify CMD] [--deliverable FILE] [--depends-on S01,S02] [--kind build\|spike] [--side NAME]` | add a board task, optionally under a side project |
+| `rh add task "title" [--id S01] [--phase N] [--owner ROLE] [--state idle\|working\|complete\|cancelled] [--verify CMD] [--deliverable FILE[, FILE2]] [--depends-on S01,S02] [--kind build\|spike] [--side NAME]` | add a board task, optionally under a side project; `--deliverable` takes several paths, checked one by one |
 | `rh search <query> [--max N]` | rg-first local search over `.rh/` + artifacts |
 | `rh tasks set <id> <idle\|working\|complete\|cancelled>` | change a task or subtask state (`cancelled` = plan killed by a later finding) |
+| `rh tasks set <id> --deliverable P --verify C --owner R --title T [--reason WHY]` | correct a declared value in place — a wrong path no longer needs a `tasks.json` hand edit |
 | `rh tasks info <id> [--json]` | one task or subtask in full: phase, owner, state, deliverable, verify, risk, timebox, dependencies, subtasks, timestamps |
 | `rh tasks rm <id> [--force]` | drop a task (with its subtasks) or one subtask; refuses `working` work and tasks others depend on unless `--force`; ids are never renumbered |
 | `rh tasks reorder <id> (--before \| --after) <id>` | move a task inside its phase; list order is display order. Hand-editing `.rh/tasks.json` for removal/reordering is allowed after user approval (valid JSON, ids and `current_phase` untouched) |
 | `rh tasks [--phase N] [--state S] [--cancelled] [--side NAME]` | the board: every task, its subtasks indented under it, state and progress bars; cancelled tasks are counted in one footer line (`-c` shows them), side-project tasks in another (`--side NAME` shows one) |
 | `rh tasks phase [0-9]` | show the current phase and its exit gate, or set the phase — **gated**; `--force` records a waiver |
 | `rh status` | header, phase rail, per-phase progress, side-project progress; warns while a `project.inputs` entry is assumed and unwaived, or result provenance is broken |
+| `rh checklist` | recompute `.rh/CHECKLIST.md` from disk (ticks kept) without `rh init --force`; the role-file check reads the contract version, as `rh doctor` does |
 | `rh preflight` | reconcile the board phase, `STATUS.md`'s header and the artifacts: names the source that lies and the one to fix first. Run it at session start, before any question (artifacts > `STATUS.md` > board and logs) |
-| `rh verify [--strict]` | pair every manuscript claim with the `evidence:` file it cites (plain, `//` Typst or `%` LaTeX comment), check its numbers against that file, and require a cited result to be registered, current and unchanged since it was produced (rule 7); a clean run records the digest it checked in `.rh/verify.json`, so `rh status` reports the pass as stale once the source changes, and `rh tasks phase 9` refuses a stale or missing one; reads the deliverable source per `project.deliverable` + `project.manuscript` (`MANUSCRIPT.*`, `REPORT.*`, `SLIDES.md`, `NOTES.md`, `LETTER.*` or `project.deliverable_file`); `--strict` also fails claims with no evidence line — the phase-8 gate |
+| `rh verify [--strict]` | pair every deliverable claim with the `evidence:` file it cites (plain, `//` Typst or `%` LaTeX comment), check its numbers against that file, and require a cited result to be registered, current and unchanged since it was produced (rule 7); a clean run records the digest it checked in `.rh/verify.json`, so `rh status` reports the pass as stale once the source changes, and `rh tasks phase 9` refuses a stale or missing one; reads the deliverable source per `project.deliverable` + `project.manuscript` (`MANUSCRIPT.*`, `REPORT.*`, `SLIDES.md`, `NOTES.md`, `LETTER.*` or `project.deliverable_file`); `--strict` also fails claims with no evidence line — the phase-8 gate |
 | `rh data add RESULT --script FILE [--from DATASHEET] [--note] [--task ID] [--replaces OLD --reason WHY]` | register a produced result with its script and datasheet(s), hashing all of them; `--replaces` archives the old run, removes it from `results/` and keeps its record as `superseded` with the reason |
+| `rh data add RESULT --script FILE --reattest --reason WHY` | re-register the *same* result bytes after a script/datasheet edit (an assert, a speed-up): the prior hashes move into its `provenance` with the reason, instead of being overwritten silently |
 | `rh data check` / `rh data ls` | fail on an unregistered result, a changed result, a script or datasheet edited after the result, or a missing file; list the registry (`.rh/data.json`) |
 | `rh data drop RESULT --reason WHY` | retire a wrong result that has no successor: archived to `.rh/.bak/`, removed from `results/`, record kept as `superseded` with the reason |
 | `rh learn topics` / `rh learn search <q> [--topic T] [--kind K]` | the global knowledge DB (`~/.config/rh-cli/knowledge.db`, SQLite): cross-project mistakes, learnings, user instructions and per-approach solution maps by `--topic` slug — not project markdown, never mixed |
 | `rh learn add mistake\|learning\|instruction --topic T "<title>" -m "<detail>" [--fix F] [--tag t]… [--learning\|--mistake ID]` | record one terse entry as it happens; warns on an exact-title duplicate in the topic (see `rh learn topics` first); trivial editing slips are not recorded |
 | `rh learn add map --topic T --problem "…" [--approach A] [--step S]… [--when W --then P]…` / `rh learn map [--open]` / `rh learn map step\|vary <id> …` | one row per approach to a problem, with conditional variations; no steps yet = open, filled in later by whoever learns the answer |
-| `rh learn show\|edit\|retire <kind> <id> [--reason WHY] [--superseded-by kind:id]` | show an entry with its linked mistake↔learning pair; `edit` corrects a recording of your own; `retire` supersedes — there is no delete |
+| `rh learn show\|edit\|retire <kind> <id> [--reason WHY] [--superseded-by kind:id]` | show an entry with its linked mistake↔learning pair; `edit` corrects a recording of your own; `retire` supersedes — an agent has no delete |
+| `rh learn serve [--port N] [--host H] [--no-browser]` | the user's local web UI over the same DB: list/search, add, edit, retire and delete; loopback-only with a one-time token, no dependency, no build |
+| `rh taste [--topic T]` | the user's coding taste from the same DB, one rule per `--topic` slug; `rh status` and `rh init` name the count. Show the matching rows and **ask which apply** — a taste is knowledge, not an instruction (rule 21) |
+| `rh taste add "<rule>" --topic T [--why W] [--tag t]… [--from O]` / `rh taste edit <id> …` / `rh taste delete <id>` | record a preference the user stated or confirmed, correct one in place, or forget it for good; a duplicate rule in the topic warns and still writes |
 | `rh side add "<name>" [--purpose ...]` / `rh side ls\|show <name>\|set <name> active\|paused\|done\|dropped` | side projects tracked beside the main board: their tasks (`--side`) never move main progress, the phase rail or `rh preflight` |
 | `rh workflow` | display the agent-authored diagram: `.rh/workflow.drawio` (exported to `.rh/workflow.png`) or `.rh/workflow.mmd` as ASCII (`--tools`, `--png`, `--svg`) |
 | `rh resume` / `rh -r` | run the orchestrator **in this terminal** — command from `agents.commands.orchestrator` (wiring `.rh/agents/orchestrator.md` in as the system prompt), only `agents.skills` loaded; opens with the skill read and does not echo the prompt |
-| `rh spawn <role> [prompt]` | open another role agent (`literature`, `researcher`, `reviewer`, `critique`, `writer`, `graphiker` or your own) with the command written in `.rh/env.json`; writes `.rh/briefs/<agent-name>.md`, launches with one line naming it, and records `state: open`; `--inline`, `--dry-run`, `--prompt-file`, `--split`, `--name` (uniqueness is automatic: `-2`, `-3` …) |
+| `rh spawn <role> [prompt] [--task ID]` | open another role agent (`literature`, `researcher`, `reviewer`, `critique`, `writer`, `graphiker` or your own) with the command written in `.rh/env.json`; writes `.rh/briefs/<agent-name>.md`, launches with one line naming it, and records `state: open`; `--inline`, `--dry-run`, `--prompt-file`, `--split`, `--name` (uniqueness is automatic, and a brief reserves its name so concurrent spawns cannot collide); `--task ID` points that task's deliverable at the new agent's report |
 | `rh spawn terminal <cmd>` | open a plain shell terminal in a new pane (shell from `agents.shell`/`$SHELL`, layout from `agents.split`); `--dry-run`, `--split` |
 | `rh agent list` / `rh agent info <role>` / `rh agent write [role]` | the per-role files in `.rh/agents/` (the only role description — no role info is hardcoded in `rh`); `info` renders the file, `write` creates missing starter roles without overwriting an edited one |
+| `rh agent write <role> --refresh-clauses` | migrate a tailored role file to the running contract: append only the clause lines the scaffold added, keep every project line, archive the old bytes |
 | `rh agent status` | per agent: `open \| done \| blocked \| failed \| closed`, its outcome, report path and age — read from `.rh/agents/<name>.json`, never from a pane |
 | `rh agent done <name> [--report PATH] [--outcome ok\|blocked\|failed\|closed]` | record completion; refuses an empty or missing report, `closed` is the rule-13 close; pushes one line into the Orchestrator's pane when `rh resume` recorded it |
 | `rh agent wait [--name] [--timeout SECONDS]` | block until that agent, or every open agent, reports; exits non-zero on timeout, naming who is still open |
@@ -224,7 +234,7 @@ Ready-made scripts live in [`examples/`](examples/README.md).
 
 ```
 0 CONFIG → 1 INTAKE → 2 ENVIRONMENT → 3 LITERATURE → 4 PLAN → 5 STATE
-        → 6 IMPLEMENT → 7 CRITIQUE → 8 MANUSCRIPT → 9 CLOSE
+        → 6 IMPLEMENT → 7 CRITIQUE → 8 DELIVERABLE → 9 CLOSE
                             ↑            │
                             └── replan ──┘
 ```
@@ -247,7 +257,7 @@ State lives in plain files, not a database:
   the deliverable     phase-8 source named by project.deliverable (MANUSCRIPT.md by
                       default; REPORT.*, SLIDES.md, NOTES.md, LETTER.* or the configured
                       other file; .typ/.tex when project.manuscript is typst/latex —
-                      `rh info MANUSCRIPT.md` gives the contract)
+                      `rh info deliverable` gives the contract)
 ```
 
 `.rh/env.json` is the single config file — `rh env set` writes it, `rh env show`

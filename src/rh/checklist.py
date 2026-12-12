@@ -192,16 +192,29 @@ def _setup_items(root: Path, env: dict, current: int) -> list[dict]:
         "detail": ("; ".join(broken) + " — ask the user for the harness flags") if broken else "",
     })
 
-    # 5. role files tailored with the user (init scaffolds them)
-    untailored = [r for r in launch
-                  if (agents_mod.read_role(root, r) or "").find(SCAFFOLD_MARK) >= 0]
+    # 5. role files tailored with the user (init scaffolds them), and written
+    #    against the running contract — doctor and the checklist must agree on
+    #    the same bytes.
+    texts = {r: (agents_mod.read_role(root, r) or "") for r in launch}
+    untailored = [r for r in launch if SCAFFOLD_MARK in texts[r]]
+    stale = [r for r in launch
+             if r not in untailored and texts[r] and agents_mod.CONTRACT_MARK not in texts[r]]
+    role_problems: list[str] = []
+    if untailored:
+        role_problems.append(
+            "still the default scaffold: " + ", ".join(f".rh/agents/{r}.md" for r in untailored)
+        )
+    if stale:
+        role_problems.append(
+            f"tailored against an older contract: {', '.join(stale)} — "
+            "`rh agent write <role> --refresh-clauses` appends only the missing clauses"
+        )
     items.append({
         "id": "setup-role-files",
         "label": "Edit the scaffolded `.rh/agents/<role>.md` files with the user",
-        "status": "pending" if untailored else "ok",
+        "status": "pending" if role_problems else "ok",
         "ref": "§5",
-        "detail": ("still the default scaffold: " + ", ".join(f".rh/agents/{r}.md" for r in untailored))
-        if untailored else "",
+        "detail": "; ".join(role_problems),
     })
 
     # 6. pane layout / spawn command for the chosen backend
@@ -449,7 +462,9 @@ def build_checklist(root: Path, env: dict | None = None) -> dict:
         if history > HISTORY_CAP else "",
     })
 
-    plan_steps = _re.findall(r"(?m)^###\s+(S\w+)", plan_text)
+    # A step is any `### <id>` heading: `S07`, `A2`, `A2R`, `E7` — the plan ids
+    # are the author's, not this parser's (SKILL.md §4: no parser reads a plan).
+    plan_steps = _re.findall(r"(?m)^###\s+([A-Za-z]{0,6}\d[\w.-]*)\b", plan_text)
     if plan_steps:
         verify_ok = "verify:" in plan_text.lower()
         items.append({
@@ -465,7 +480,7 @@ def build_checklist(root: Path, env: dict | None = None) -> dict:
             "label": "PLAN.md steps each name a verify command",
             "status": _due(False, 4, current),
             "ref": "§4 PLAN.md",
-            "detail": "PLAN.md missing or has no `### S<N>` steps yet — plan gate (phase 4) not met",
+            "detail": "PLAN.md missing or has no `### <step-id>` headings yet — every step needs an id and a verify line",
         })
 
     if lit_text.strip():

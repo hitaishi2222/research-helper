@@ -84,15 +84,21 @@ def report_path(root: Path, name: str) -> Path:
 
 
 def names_in_use(root: Path) -> set[str]:
-    """Every name a state file already holds — open or finished.
+    """Every name a state file or brief already holds — open or finished.
 
     Finished names count too: reusing one would overwrite the record and the
-    report path of an agent whose work is still evidence.
+    report path of an agent whose work is still evidence. A brief reserves its
+    name before the pane exists, so two concurrent spawns of one role cannot
+    derive the same name.
     """
+    used: set[str] = set()
     d = agents_dir(root)
-    if not d.is_dir():
-        return set()
-    return {f.stem for f in d.glob("*.json") if f.is_file()}
+    if d.is_dir():
+        used |= {f.stem for f in d.glob("*.json") if f.is_file()}
+    briefs = paths.rh_dir(root) / "briefs"
+    if briefs.is_dir():
+        used |= {f.stem for f in briefs.glob("*.md") if f.is_file()}
+    return used
 
 
 def name_prefix(env: dict) -> str:

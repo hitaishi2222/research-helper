@@ -217,12 +217,18 @@ def artifact_path(root: Path, name: str) -> Path:
     callers should read from root and write through to .rh (or keep both in
     sync). Prefer .rh when initialized.
 
-    ENVIRONMENT.md is always in .rh/ when initialized.
+    ENVIRONMENT.md is always in .rh/ when initialized. `DELIVERABLE` is not a
+    file name: it is the shared contract key, so it resolves through
+    `config.deliverable_filename` (manuscript/report/slides/notes/letter/other).
     """
     if name == "ENVIRONMENT.md":
         return environment_md(root)
     if name == "HANDOFF.md":
         return rh_dir(root) / name  # authored handoff, never mirrored at the root
+    if name == "DELIVERABLE":
+        from . import config  # local: config imports paths would be circular
+
+        name = config.deliverable_filename(config.load_env(root))
 
     in_rh = rh_dir(root) / name
     legacy = root / name

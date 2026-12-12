@@ -600,7 +600,7 @@ def role_tasks(store: TaskStore, role: str, limit: int = 8) -> list[dict]:
 
 def build_role_prompt(
     root: Path, env: dict, role: str, store: TaskStore, extra: str = "",
-    agent_name: str = "",
+    agent_name: str = "", task_id: str = "",
 ) -> str:
     """The prompt `rh spawn` hands to a role agent.
 
@@ -676,6 +676,13 @@ def build_role_prompt(
     if gate["problems"]:
         lines.append("Unmet gates you must not paper over:")
         lines += [f"  - {p}" for p in gate["problems"]]
+    if task_id:
+        lines += [
+            "",
+            f"Your board task for this session is {task_id}: work only that task, and its "
+            f"deliverable is your report (`{report_rel}`) — `rh spawn --task` already "
+            "points it there.",
+        ]
     tasks = role_tasks(store, role)
     if tasks:
         lines += ["", f"Tasks on the board for this role (owner={role}):"]

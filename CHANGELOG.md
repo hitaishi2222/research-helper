@@ -4,6 +4,61 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 [Keep a Changelog](https://keepachangelog.com/1.1.0/); this project uses
 [semantic versioning](https://semver.org/).
 
+## [0.3.0] — 2026-12-11
+
+### Added
+
+- **`rh taste` — the user's coding taste, in the same global DB.** A `tastes`
+  table (topic, one-line rule, why, tags, origin) beside the knowledge tables,
+  with `rh taste [list] / add / edit / delete`. `rh status` and `rh init` name
+  the count so a session sees it, and SKILL.md rule 21 makes the Orchestrator
+  show the matching rows and **ask which apply** before using one: a taste is
+  knowledge, never an assumed instruction.
+- **`rh learn serve` — a local web UI over the knowledge DB.** The same
+  `knowledge.db` (add / edit / retire / delete, topic and kind filters, search),
+  served by the standard library from one HTML file: no dependency, no build
+  step, loopback-only, with a per-run token on every mutating request and a
+  non-local `Host` refused. Delete exists only here — the CLI and agents still
+  have no delete (rule 20).
+- **`rh checklist [--json]`** — recompute `.rh/CHECKLIST.md` from disk with the
+  manual ticks kept, so the Orchestrator's to-do list no longer costs
+  `rh init --force` (which archives `env.json`/`tasks.json`).
+- **`rh agent write <role> --refresh-clauses`** — migrate a tailored role file
+  to the running contract. It aligns the file with the scaffold and appends only
+  the clause lines the scaffold added (the `contract:` marker plus new rules),
+  never replacing a project line, archiving the old bytes first. Idempotent.
+- **`rh tasks set <id> --deliverable/--verify/--owner/--title/--risk/--timebox
+  [--reason WHY]`** — correct a task's declared facts in place; a wrong path no
+  longer needs a `tasks.json` hand edit outside rm/reorder.
+- **`rh spawn <role> --task <id>`** — links the agent to the board task: the
+  task's `deliverable` becomes the derived report path, and the brief names the
+  task, so `rh preflight` checks the report the agent actually writes.
+- **`rh data add <same> --script <f> --reattest --reason WHY`** — re-register
+  the same result bytes after a script/datasheet edit; the prior hashes move into
+  the entry's `provenance` with the reason instead of being overwritten silently.
+- Multi-path `deliverable` — a task may declare several files (`a.csv, b.png`,
+  a list, or newline-separated) and `rh preflight` checks each one.
+
+### Fixed
+
+- `rh spawn` derives the agent name, writes the brief and reserves the name
+  under `.rh/.lock`; `names_in_use` counts brief files, so concurrent spawns of
+  one role get distinct names instead of silently sharing one brief and one
+  identity.
+- `rh preflight` no longer calls a complete task's report stale: staleness
+  compares against the task's creation (`created_at`), not `updated_at` (which
+  completion itself bumps), and `.rh/reports/` is exempt. The message points at
+  `rh tasks set --deliverable` instead of a meaningless "regenerate it".
+- The checklist's `setup-role-files` reads the contract version exactly as
+  `rh doctor` does, so a stale role file shows as pending in both.
+- The checklist's plan check accepts any `### <step-id>` heading (`A2`, `A2R`,
+  `E7`, `S07`), instead of only `### S<N>`, so a plan with its own ids no longer
+  reports "plan gate (phase 4) not met".
+- The deliverable contract is kind-neutral: `rh info deliverable` (and every
+  `MANUSCRIPT.*`/`REPORT.*`/`SLIDES.md`/`NOTES.md`/`LETTER.*` alias) resolves the
+  configured source, `rh add manuscript` writes the configured file, `rh search`
+  covers it, and artifact guidance no longer assumes a manuscript.
+
 ## [0.2.8] — 2026-12-09
 
 ### Added

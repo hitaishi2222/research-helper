@@ -11,7 +11,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import paths
+from . import config, paths
 
 SEARCHABLE_SUFFIXES = {".md", ".txt", ".json", ".bib", ".tex"}
 
@@ -20,7 +20,7 @@ SEARCHABLE_SUFFIXES = {".md", ".txt", ".json", ".bib", ".tex"}
 # notes ARE searched — they are the project's written record.
 SKIP_DIRS = {".bak", "tmp"}
 SEARCHABLE_NAMES = {"ENVIRONMENT.md", "CHECKLIST.md", "PROBLEM.md", "PLAN.md", "STATUS.md",
-                    "LITERATURE.md", "OUTPUT_LAYOUT.md", "GAPS.md", "MANUSCRIPT.md",
+                    "LITERATURE.md", "OUTPUT_LAYOUT.md", "GAPS.md",
                     "tasks.json", "env.json"}
 
 
@@ -59,6 +59,12 @@ def candidate_files(root: Path) -> list[Path]:
             p = base / name
             if p.exists():
                 files.append(p)
+    # the deliverable source is named by config, not by this list
+    deliverable = config.deliverable_filename(config.load_env(root))
+    for base in (root, rh):
+        p = base / deliverable
+        if deliverable and p.exists():
+            files.append(p)
     for sub in ("src", "results"):
         d = root / sub
         if d.exists():

@@ -229,7 +229,7 @@ Exit gate: zero open blocking questions, every checklist line clean or called by
 
 The Writer drafts from artifacts only. Read the target first: `PROBLEM.md`'s purpose and `OUTPUT_LAYOUT.md`'s `Target:`/`Venue:` lines say what this is and for whom. Follow the venue's conventions and the single layout; if the layout is wrong, fix it first and say why. `project.deliverable` chooses what it is and `project.manuscript` how it is typeset: `markdown`, `typst` or `latex` for manuscript/report/letter, markdown `SLIDES.md` for a presentation and `NOTES.md` for notes. Notes are exempt from the `rh verify --strict` gate (not a claims document); every other kind is gated. It must compile and ship with its PDF — a document that does not build does not exist. Methods cite versions from the environment record; every claim traces to `results/` or `LITERATURE.md`; borrowed implementations are credited in `GAPS.md`.
 
-**Every claim block ends with its evidence line** — `evidence: results/S07.csv, LITERATURE.md`, or `// evidence:` / `% evidence:` in Typst/LaTeX — naming the file that carries its numbers, never the deliverable itself. `rh verify` requires each cited path, every number in the claim (years and bracketed citations excepted) in one of them, and a cited result registered, current and unchanged; preamble and figure environments are setup, not claims. Without `--strict` a missing evidence line is advisory; `rh verify --strict` fails it, and that is the gate. The check is a floor, not a proof — coincidence is still possible — so the Reviewer reads claim against evidence, number against table, section against layout, and Critique signs off. Missing evidence is a hard stop: delete the claim, never soften it.
+**Every claim block ends with its evidence line** — `evidence: results/S07.csv, LITERATURE.md`, or `// evidence:` / `% evidence:` in Typst/LaTeX — naming the file that carries its numbers, never the deliverable itself. `rh verify` requires each cited path, every number in the claim (years, bracketed citations and `(Fig. N)`-style callouts excepted; printed decimals matched by half-up rounding, integers exact; Typst/LaTeX layout tokens ignored) in one of them, and a cited result registered, current and unchanged; preamble and figure environments are setup, not claims (a figure/table caption with an evidence line is checked). Without `--strict` a missing evidence line is advisory; `rh verify --strict` fails it, and that is the gate. The check is a floor, not a proof — coincidence is still possible — so the Reviewer reads claim against evidence, number against table, section against layout, and Critique signs off. Missing evidence is a hard stop: delete the claim, never soften it.
 
 **A pass covers bytes:** every clean run records the digest in `.rh/verify.json` (rule 18); re-run `--strict` after every edit, because a stale pass is not the gate.
 
@@ -287,7 +287,7 @@ The outcome is never a screen: `rh agent status` shows `open | done | blocked | 
 1. Verify the root and `.rh/env.json` (rule 12); print the path.
 2. Pick the owning role; if its file or `agents.commands.<role>` is missing, create/ask first — never spawn an undefined role.
 3. Preview: `rh spawn <role> "<instructions>" --dry-run` shows `mode: pane`, model, skills, derived name and brief path.
-4. Open: `rh spawn <role> "<instructions>"` writes the brief, opens the pane and records `state: open`. Pass `--task <id>` when the agent works one board task: the task's `deliverable` becomes that agent's report path, so `rh preflight` checks the report the agent actually writes instead of the closed agent's stub.
+4. Open: `rh spawn <role> "<instructions>"` writes the brief, opens the pane and records `state: open`. Pass `--task <id>` when the agent works one board task: a report-only/empty task deliverable becomes that agent's report path, while a real result/figure deliverable is kept (the agent still writes its report separately), so `rh preflight` does not accept a blocked report for a result task.
 5. Talk **by that name**; send a short line, pointing at a file when long (`Read .rh/notes/<file>.md and do it.`). Use the backend from `agents.backend` (`tmux send-keys -t <name> '…' Enter`; herdr/tuios have their own). The `Enter` is not optional.
 6. Record role, model and name in `STATUS.md`; read the report, not the pane; close with `rh agent done <name> --outcome closed` if it did not report.
 
@@ -343,17 +343,17 @@ Log only what must be remembered: a decision, a dead end, a failed run, a plan c
 | `rh search <query>` | any | rg-based search over `.rh/` and artifacts |
 | `rh add task TITLE --id --deliverable --verify --subtask [--side NAME]` | 4-6 | one board task with subtasks; `--side` keeps it under a side project |
 | `rh tasks [--phase N] [--state S] [-c]` / `rh tasks info <id>` | any | the board with subtasks indented; one task or subtask in full (`--json`) |
-| `rh tasks set <id> idle\|working\|complete\|cancelled` | 5-6 | board state; subtask ids work |
+| `rh tasks set <id> idle\|working\|complete\|cancelled` | 5-6 | board state; subtask ids work; a parent cannot be `complete` until every subtask is `complete`/`cancelled` |
 | `rh tasks set <id> --deliverable P --verify C --owner R --title T [--reason WHY]` | any | correct a declared value in place (`completed` tasks keep their evidence; never hand-edit `tasks.json` for this) |
 | `rh tasks rm <id> [--force]` / `rh tasks reorder <id> (--before\|--after) <id>` | 4-6 | drop work or move a task in its phase; ids never renumber; list order is display order |
 | `rh tasks phase` / `rh tasks phase N` | any | show the phase and gate, or advance gated; `--force` waives, so record it (rule 11) |
 | `rh preflight [--json]` | any | reconcile board phase, `STATUS.md` header and artifacts; names the lying source; fixes nothing; run at session start (rule 9) |
 | `rh resume` / `rh -r` | any | exec the Orchestrator here per `agents.commands.orchestrator`; `--dry-run` prints the command |
-| `rh spawn <role> [prompt]` | any | open a role agent (§5): brief, one-line launch, `state: open`; `--task <id>` points that task's deliverable at the derived report; `--dry-run`, `--inline`, `--prompt-file`, `--split`, `--name` |
+| `rh spawn <role> [prompt]` | any | open a role agent (§5): brief, one-line launch, `state: open`; `--task <id>` links the task (report-only/empty deliverable → derived report; real deliverable kept); `--dry-run`, `--inline`, `--prompt-file`, `--split`, `--name` |
 | `rh spawn terminal <cmd>` | any | a plain shell, not an agent |
 | `rh agent status` / `rh agent done <name>` / `rh agent wait [--name]` | any | state `open\|done\|blocked\|failed\|closed` plus report path; `done` refuses an empty report, `--outcome closed` is rule 13 |
 | `rh agent list` / `rh agent info <role>` / `rh agent write [role]` | any | list roles, render one, create missing starters |
-| `rh agent write <role> --refresh-clauses` | 10 | append only the clause lines the running scaffold added to a tailored role file; the project's own lines stay, the old bytes are archived |
+| `rh agent write <role> --refresh-clauses` | 10 | append only the clause lines the running scaffold added to a tailored role file; reworded sections and the project's own lines stay, the old bytes are archived |
 | `rh verify [--strict] [--json]` | 8 | claim evidence lines, numbers in cited files, cited results registered, current and unchanged; a clean run records the digest (rule 18); reads the deliverable source per `project.deliverable` + `project.manuscript` |
 | `rh checklist [--json]` | any | recompute `.rh/CHECKLIST.md` from disk (ticks kept) |
 | `rh learn topics` | any | topics in the global knowledge DB with per-kind counts (rule 20) |

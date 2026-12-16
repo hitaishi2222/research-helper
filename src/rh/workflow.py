@@ -6,6 +6,7 @@ only reads and renders it — ASCII when a renderer is installed, a built-in tex
 view otherwise, and a PNG export of the drawio source. It never creates or
 overwrites the diagram, so the project's own graph stays its own.
 """
+
 from __future__ import annotations
 
 import re
@@ -21,8 +22,14 @@ DRAWIO_BINS = ("drawio", "draw.io")
 ASCII_TOOLS: dict[str, dict] = {
     "bm": {"bins": ("bm", "beautiful-mermaid"), "argv": ["{bin}", "ascii", "{file}"]},
     # AlexanderGrooff/mermaid-ascii (Go)
-    "mermaid-ascii": {"bins": ("mermaid-ascii",), "argv": ["{bin}", "-f", "{file}", "-y", "2"]},
-    "mermansi": {"bins": ("mermansi",), "argv": ["{bin}", "--file", "{file}", "--concise"]},
+    "mermaid-ascii": {
+        "bins": ("mermaid-ascii",),
+        "argv": ["{bin}", "-f", "{file}", "-y", "2"],
+    },
+    "mermansi": {
+        "bins": ("mermansi",),
+        "argv": ["{bin}", "--file", "{file}", "--concise"],
+    },
     "mermaid2term": {"bins": ("mermaid2term",), "argv": ["{bin}", "{file}"]},
     "merx": {"bins": ("merx",), "argv": ["{bin}", "render", "{file}", "--ascii"]},
     "ma": {"bins": ("ma",), "argv": ["{bin}", "{file}"]},
@@ -30,10 +37,18 @@ ASCII_TOOLS: dict[str, dict] = {
 
 # svg/png renderers, same idea: first installed one wins.
 DIAGRAM_TOOLS: dict[str, dict] = {
-    "bm": {"bins": ("bm", "beautiful-mermaid"),
-           "argv": ["{bin}", "render", "-f", "{fmt}", "-o", "{out}", "{file}"]},
-    "mmdr": {"bins": ("mmdr",), "argv": ["{bin}", "-i", "{file}", "-o", "{out}", "-e", "{fmt}", "-t", "dark"]},
-    "mmdc": {"bins": ("mmdc",), "argv": ["{bin}", "-i", "{file}", "-o", "{out}", "-t", "dark"]},
+    "bm": {
+        "bins": ("bm", "beautiful-mermaid"),
+        "argv": ["{bin}", "render", "-f", "{fmt}", "-o", "{out}", "{file}"],
+    },
+    "mmdr": {
+        "bins": ("mmdr",),
+        "argv": ["{bin}", "-i", "{file}", "-o", "{out}", "-e", "{fmt}", "-t", "dark"],
+    },
+    "mmdc": {
+        "bins": ("mmdc",),
+        "argv": ["{bin}", "-i", "{file}", "-o", "{out}", "-t", "dark"],
+    },
 }
 
 # Options the CLI merely *suggests* when no renderer is installed — the user
@@ -70,6 +85,7 @@ def drawio_bin() -> str | None:
 def source(root: Path) -> tuple[Path | None, str]:
     """The diagram source that exists: drawio first, then mermaid."""
     from . import paths
+
     rh = paths.rh_dir(root)
     for name, kind in (("workflow.drawio", "drawio"), ("workflow.mmd", "mermaid")):
         f = rh / name
@@ -83,9 +99,13 @@ def export_drawio(
 ) -> tuple[Path | None, str]:
     """Export the drawio source to `.rh/<out_name>.<fmt>`; the CLI never edits the source."""
     from . import paths
+
     binary = drawio_bin()
     if not binary:
-        return None, "draw.io CLI not installed (drawio) — install it or keep the .mmd source"
+        return (
+            None,
+            "draw.io CLI not installed (drawio) — install it or keep the .mmd source",
+        )
     out = paths.rh_dir(root) / f"{out_name}.{fmt}"
     out.unlink(missing_ok=True)
     argv = [binary, "--export", "--format", fmt, "--output", str(out), str(src)]
@@ -116,9 +136,15 @@ def tool_installed(name: str) -> bool:
     return bool(spec and find_bin(spec["bins"]))
 
 
-def _argv(spec: dict, *, file: Path, out: Path | None = None, fmt: str = "svg") -> list[str]:
-    parts = {"bin": find_bin(spec["bins"]) or spec["bins"][0],
-             "file": str(file), "out": str(out or ""), "fmt": fmt}
+def _argv(
+    spec: dict, *, file: Path, out: Path | None = None, fmt: str = "svg"
+) -> list[str]:
+    parts = {
+        "bin": find_bin(spec["bins"]) or spec["bins"][0],
+        "file": str(file),
+        "out": str(out or ""),
+        "fmt": fmt,
+    }
     return [part.format(**parts) for part in spec["argv"]]
 
 
@@ -132,6 +158,7 @@ def render_ascii(root: Path, mermaid_src: str) -> tuple[str | None, str | None]:
     """
     tools = ascii_tools()
     from . import paths
+
     tmp = paths.rh_dir(root) / "tmp" / "workflow-ascii.mmd"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     tmp.write_text(mermaid_src, encoding="utf-8")
@@ -140,7 +167,9 @@ def render_ascii(root: Path, mermaid_src: str) -> tuple[str | None, str | None]:
     for tool in tools:
         argv = _argv(ASCII_TOOLS[tool], file=tmp)
         try:
-            proc = subprocess.run(argv, capture_output=True, text=True, timeout=30, check=False)
+            proc = subprocess.run(
+                argv, capture_output=True, text=True, timeout=30, check=False
+            )
         except (subprocess.TimeoutExpired, OSError):
             continue
         if proc.returncode != 0 or not proc.stdout.strip():
@@ -162,15 +191,22 @@ def render_ascii(root: Path, mermaid_src: str) -> tuple[str | None, str | None]:
 
 def render_via(tool: str, mermaid: str) -> str | None:
     try:
-        proc = subprocess.run([tool], input=mermaid, capture_output=True, text=True,
-                              timeout=10, check=False)
+        proc = subprocess.run(
+            [tool],
+            input=mermaid,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
         return proc.stdout if proc.returncode == 0 else None
     except (subprocess.TimeoutExpired, OSError):
         return None
 
 
-def render_image(root: Path, mermaid_src: str, *, fmt: str = "svg",
-                 out_name: str = "workflow") -> tuple[Path | None, str]:
+def render_image(
+    root: Path, mermaid_src: str, *, fmt: str = "svg", out_name: str = "workflow"
+) -> tuple[Path | None, str]:
     """Render mermaid source to an svg/png artifact with the best installed tool.
 
     The transient .mmd goes to .rh/tmp/ — the CLI NEVER writes
@@ -178,6 +214,7 @@ def render_image(root: Path, mermaid_src: str, *, fmt: str = "svg",
     Returns (image_path, message).
     """
     from . import paths
+
     tools = diagram_tools()
     if not tools:
         return None, "no renderer installed (bm / mmdr / mmdc)"
@@ -190,14 +227,21 @@ def render_image(root: Path, mermaid_src: str, *, fmt: str = "svg",
     for tool in tools:
         out.unlink(missing_ok=True)
         try:
-            proc = subprocess.run(_argv(DIAGRAM_TOOLS[tool], file=mmd, out=out, fmt=fmt),
-                                  capture_output=True, text=True, timeout=60, check=False)
+            proc = subprocess.run(
+                _argv(DIAGRAM_TOOLS[tool], file=mmd, out=out, fmt=fmt),
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
         except (subprocess.TimeoutExpired, OSError) as e:
             errors.append(f"{tool}: {e}")
             continue
         if proc.returncode == 0 and out.exists() and out.stat().st_size > 0:
             return out, f"rendered with {tool}"
-        errors.append(f"{tool}: {(proc.stderr or proc.stdout or 'no output').strip()[:160]}")
+        errors.append(
+            f"{tool}: {(proc.stderr or proc.stdout or 'no output').strip()[:160]}"
+        )
     return None, " | ".join(errors)
 
 
@@ -206,17 +250,25 @@ def render_image(root: Path, mermaid_src: str, *, fmt: str = "svg",
 # syntax (styling, links, nested subgraphs) is ignored rather than guessed at.
 
 _NODE_RE = re.compile(
-    r'^\s*(?!subgraph\b|end\b|classDef\b|class\b|flowchart\b|graph\b|direction\b)'
+    r"^\s*(?!subgraph\b|end\b|classDef\b|class\b|flowchart\b|graph\b|direction\b)"
     r'([A-Za-z_][\w-]*)\s*(?:\[\(?|\(\[|\{|\(|\[)\s*"?(.*?)"?\s*(?:\)?\]|\]\)|\}|\)|\])'
-    r'\s*(?:[ \t]*:::[ \t]*([\w-]+))?\s*$'
+    r"\s*(?:[ \t]*:::[ \t]*([\w-]+))?\s*$"
 )
 _EDGE_RE = re.compile(
-    r'^\s*([A-Za-z_][\w-]*)\s*(?:-->|-\.->|==>|---|--)\s*(?:\|[^|]*\|\s*)?([A-Za-z_][\w-]*)\s*$'
+    r"^\s*([A-Za-z_][\w-]*)\s*(?:-->|-\.->|==>|---|--)\s*(?:\|[^|]*\|\s*)?([A-Za-z_][\w-]*)\s*$"
 )
 _SUBGRAPH_RE = re.compile(r'^\s*subgraph\s+([\w-]+)\s*(?:\["?([^"\]]*)"?\])?')
-_GLYPH = {"done": "☑", "complete": "☑", "next": "▶", "working": "▶",
-          "gate": "◆", "cond": "◇", "todo": "○", "dead": "⊘",
-          "cancelled": "⊘"}
+_GLYPH = {
+    "done": "☑",
+    "complete": "☑",
+    "next": "▶",
+    "working": "▶",
+    "gate": "◆",
+    "cond": "◇",
+    "todo": "○",
+    "dead": "⊘",
+    "cancelled": "⊘",
+}
 
 
 def _plain(label: str) -> str:
@@ -297,5 +349,9 @@ def render_text_graph(src: str, width: int = 88) -> str:
         for a, targets in by_src.items():
             out.append(f"  {a} → {', '.join(targets)}")
     out.append("")
-    out.append(ui.colorize("  ☑ done · ▶ current/next · ◆ gate · ◇ conditional · ○ todo", ui.DIM))
+    out.append(
+        ui.colorize(
+            "  ☑ done · ▶ current/next · ◆ gate · ◇ conditional · ○ todo", ui.DIM
+        )
+    )
     return "\n".join(out)

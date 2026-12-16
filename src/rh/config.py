@@ -447,7 +447,11 @@ def coerce_value(raw: str, kind: str, key: str = ""):
 
 def deliverable_kind(env: dict) -> str:
     """The configured deliverable kind; anything unrecognized falls back to manuscript."""
-    kind = str((env.get("project") or {}).get("deliverable") or "manuscript").strip().lower()
+    kind = (
+        str((env.get("project") or {}).get("deliverable") or "manuscript")
+        .strip()
+        .lower()
+    )
     return kind if kind in DELIVERABLE_KINDS else "manuscript"
 
 
@@ -568,18 +572,25 @@ def validate(env: dict) -> list[str]:
                     f"assumed, got {state!r}"
                 )
             elif state == "confirmed" and not (
-                str(item.get("who") or "").strip() and str(item.get("when") or "").strip()
+                str(item.get("who") or "").strip()
+                and str(item.get("when") or "").strip()
             ):
                 problems.append(
                     f"project.inputs[{i}] ({item['name']}) is confirmed without who/when — "
                     "name who confirmed it and when, or record it as assumed"
                 )
-    manuscript = str(env.get("project", {}).get("manuscript") or "markdown").strip().lower()
+    manuscript = (
+        str(env.get("project", {}).get("manuscript") or "markdown").strip().lower()
+    )
     if manuscript not in MANUSCRIPT_FORMATS:
         problems.append(
             f"project.manuscript must be one of {MANUSCRIPT_FORMATS}, got {manuscript!r}"
         )
-    deliverable = str((env.get("project") or {}).get("deliverable") or "manuscript").strip().lower()
+    deliverable = (
+        str((env.get("project") or {}).get("deliverable") or "manuscript")
+        .strip()
+        .lower()
+    )
     if deliverable not in DELIVERABLE_KINDS:
         problems.append(
             f"project.deliverable must be one of {DELIVERABLE_KINDS}, got {deliverable!r}"
@@ -687,9 +698,11 @@ def environment_notes(root: Path) -> str:
     unreadable record is treated as missing.
     """
     try:
-        return paths.environment_md(root).read_text(
-            encoding="utf-8", errors="replace"
-        ).strip("\n")
+        return (
+            paths.environment_md(root)
+            .read_text(encoding="utf-8", errors="replace")
+            .strip("\n")
+        )
     except OSError:
         return ""
 
@@ -796,7 +809,9 @@ def _harness_data() -> dict:
 def load_harnesses() -> dict:
     """Agent CLI start templates, keyed by harness name (the `backends` key is not one)."""
     return {
-        k: v for k, v in _harness_data().items() if k != "backends" and isinstance(v, dict)
+        k: v
+        for k, v in _harness_data().items()
+        if k != "backends" and isinstance(v, dict)
     }
 
 
@@ -1069,8 +1084,11 @@ def phase_gate(root: Path, env: dict | None = None) -> dict:
     if current >= 6 and not done[4]:
         problems.append(
             "phase 4 PLAN artifact missing: PLAN.md ("
-            + ("user-authored + user approval" if user_plans(env)
-               else "two planners + user approval")
+            + (
+                "user-authored + user approval"
+                if user_plans(env)
+                else "two planners + user approval"
+            )
             + ")"
         )
     status = paths.artifact_path(root, "STATUS.md")
@@ -1079,6 +1097,21 @@ def phase_gate(root: Path, env: dict | None = None) -> dict:
         problems.append("phase 5 STATE artifact missing: STATUS.md")
     for i in range(6, 10):
         done[i] = current > i
+    # Phase 8's exit gate is `rh verify --strict` on the current bytes (or the
+    # deliverable existing for notes); a verified deliverable closes phase 8 for
+    # preflight while the board still sits in phase 8.
+    if current >= 8:
+        from . import verify as verify_mod
+
+        vpath, _fmt = verify_mod.manuscript(root, env)
+        if vpath.is_file() and vpath.stat().st_size > 0:
+            if not verify_gated(env):
+                done[8] = True
+            else:
+                done[8] = (
+                    verify_mod.record(root) is not None
+                    and verify_mod.stale(root, vpath) is None
+                )
     # data provenance and assumed inputs are advisory warnings, never a phase jump:
     # every project starts with results it has not registered yet
     problems.extend(data_warnings(root))

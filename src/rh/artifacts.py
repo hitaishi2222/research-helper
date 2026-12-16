@@ -6,6 +6,7 @@ and the rules that bite when writing it. Agents call `rh info <FILE>` instead of
 guessing: this table is the single copy of each contract, and the skill points
 here (§8) rather than keeping a second skeleton.
 """
+
 from __future__ import annotations
 
 from . import __version__
@@ -13,8 +14,8 @@ from . import __version__
 ARTIFACTS: dict[str, dict] = {
     "ENVIRONMENT.md": {
         "purpose": "The environment the user named in phase 2: runtimes, packages, "
-                   "simulators, hardware and versions, one line each — the source the "
-                   "manuscript's methods section copies verbatim.",
+        "simulators, hardware and versions, one line each — the source the "
+        "manuscript's methods section copies verbatim.",
         "location": ".rh/ENVIRONMENT.md (config itself lives in .rh/env.json)",
         "owner": "Orchestrator (interview with the user)",
         "phase": "2 ENVIRONMENT",
@@ -23,8 +24,8 @@ ARTIFACTS: dict[str, dict] = {
             "dated amendments only (`- <date>: <change>`) — never re-type, never probe",
         ],
         "template": "## Environment\n\n"
-                    f"- rh {__version__} — the CLI that scaffolds this project\n"
-                    "- <tool> <version> — <what it is for> (user-confirmed)\n",
+        f"- rh {__version__} — the CLI that scaffolds this project\n"
+        "- <tool> <version> — <what it is for> (user-confirmed)\n",
         "rules": [
             "Never invent a version or a tool: the user names them (SKILL.md §2).",
             "A binary on PATH does not mean this project should use it — ask, do not probe.",
@@ -37,9 +38,9 @@ ARTIFACTS: dict[str, dict] = {
     },
     "PROBLEM.md": {
         "purpose": "Why this work now and what it must answer: the purpose (a reference to "
-                   "reproduce, a data check, a Q1 submission, a reproduction…), the research "
-                   "question, its boundaries, success criteria and falsifier. Everything later "
-                   "must answer this file.",
+        "reproduce, a data check, a Q1 submission, a reproduction…), the research "
+        "question, its boundaries, success criteria and falsifier. Everything later "
+        "must answer this file.",
         "location": "PROBLEM.md",
         "owner": "Orchestrator (interview with the user)",
         "phase": "1 INTAKE",
@@ -53,8 +54,8 @@ ARTIFACTS: dict[str, dict] = {
             "## Out of scope — explicit exclusions",
         ],
         "template": "# Problem — <project name>\n\n## Purpose\n<why now: reproduce / verify / publish / …>\n\n## Question\n<one sentence>\n\n## Why it matters\n...\n\n"
-                    "## Success criteria\n- <measurable>\n\n## Falsifier\n<what would refute it>\n\n"
-                    "## Constraints\n- <time/hardware/licence>\n\n## Out of scope\n- <excluded>",
+        "## Success criteria\n- <measurable>\n\n## Falsifier\n<what would refute it>\n\n"
+        "## Constraints\n- <time/hardware/licence>\n\n## Out of scope\n- <excluded>",
         "rules": [
             "Seven sections, all non-empty; the user approves it before phase 1 exits.",
             "Ask the purpose; never infer it from the topic (SKILL.md §3 phase 1).",
@@ -64,20 +65,22 @@ ARTIFACTS: dict[str, dict] = {
     },
     "LITERATURE.md": {
         "purpose": "What we took from each paper we actually read: citation, DOI, relevance, "
-                   "exactly what we take or reject, and page anchors — so a claim can be cited "
-                   "later without re-reading.",
+        "exactly what we take or reject, and page anchors — so a claim can be cited "
+        "later without re-reading.",
         "location": "LITERATURE.md",
         "owner": "Literature",
         "phase": "3 LITERATURE",
         "sections": [
             "## <citation> — DOI anchor per paper (`## <paper>` with `DOI: 10.x/...`)",
-            ("per paper: relevance · what we take (method/number/parameter) · what we reject "
-             "and why · page/section anchors"),
+            (
+                "per paper: relevance · what we take (method/number/parameter) · what we reject "
+                "and why · page/section anchors"
+            ),
             "## Not obtained — paywalled papers the user could not supply",
         ],
         "template": "## <citation> — <short title>\n\nDOI: <doi or URL>\n\n"
-                    "- relevance: <one paragraph>\n- take: <method/number/parameter>\n"
-                    "- reject: <what and why>\n- anchors: <section/page/equation>\n",
+        "- relevance: <one paragraph>\n- take: <method/number/parameter>\n"
+        "- reject: <what and why>\n- anchors: <section/page/equation>\n",
         "rules": [
             "One DOI line per entry — a finding without its DOI cannot be cited (SKILL.md §3).",
             "Never paraphrase a paper you have not read; paywalled → ask the user for the PDF.",
@@ -90,8 +93,8 @@ ARTIFACTS: dict[str, dict] = {
     },
     "OUTPUT_LAYOUT.md": {
         "purpose": "The skeleton of the deliverable: one layout (headings, topics, equations, "
-                   "figures) derived from a tally of what comparable papers do — the Writer "
-                   "opens the deliverable source with exactly these headings.",
+        "figures) derived from a tally of what comparable papers do — the Writer "
+        "opens the deliverable source with exactly these headings.",
         "location": "OUTPUT_LAYOUT.md",
         "owner": "Literature (Researcher appends from sources it reads)",
         "phase": "3 LITERATURE and later",
@@ -102,15 +105,15 @@ ARTIFACTS: dict[str, dict] = {
             "## Our layout — exactly ONE layout, one `### <n> <heading>` per section",
         ],
         "template": "# Output layout — <deliverable>\n\n"
-                    "Target: <what the user asked> | Venue: <if named> | Length: <target>\n\n"
-                    "## Patterns in comparable papers\n| pattern | papers | count | note |\n"
-                    "|---|---|---|---|\n| <pattern> | <DOIs> | <n> | <what it tells us> |\n\n"
-                    "## Per paper\n| paper (DOI) | copy / avoid | equations | figures | emphasis | never shows |\n"
-                    "|---|---|---|---|---|---|\n| <DOI> | <take or avoid> | <form, placement> | "
-                    "<what, axes, units> | <how it explains> | <what it omits> |\n\n"
-                    "## Our layout\n### <section>\n- purpose: ...\n- topics: ...\n"
-                    "- equations: ...\n- figures/tables: ...\n- evidence: ...\n"
-                    "- status: <have data | data missing → step>",
+        "Target: <what the user asked> | Venue: <if named> | Length: <target>\n\n"
+        "## Patterns in comparable papers\n| pattern | papers | count | note |\n"
+        "|---|---|---|---|\n| <pattern> | <DOIs> | <n> | <what it tells us> |\n\n"
+        "## Per paper\n| paper (DOI) | copy / avoid | equations | figures | emphasis | never shows |\n"
+        "|---|---|---|---|---|---|\n| <DOI> | <take or avoid> | <form, placement> | "
+        "<what, axes, units> | <how it explains> | <what it omits> |\n\n"
+        "## Our layout\n### <section>\n- purpose: ...\n- topics: ...\n"
+        "- equations: ...\n- figures/tables: ...\n- evidence: ...\n"
+        "- status: <have data | data missing → step>",
         "rules": [
             "Two layouts in the file is a defect — fold every note into the single layout.",
             "Every layout edit names the paper (DOI) that drove it.",
@@ -121,8 +124,8 @@ ARTIFACTS: dict[str, dict] = {
     },
     "GAPS.md": {
         "purpose": "Implementation sourcing: which repo or paper each borrowed piece comes from, "
-                   "the licence, what upstream is missing, who to credit, and whether an upstream "
-                   "fix/PR is warranted.",
+        "the licence, what upstream is missing, who to credit, and whether an upstream "
+        "fix/PR is warranted.",
         "location": "GAPS.md",
         "owner": "Literature / Researcher",
         "phase": "3 LITERATURE and later",
@@ -132,8 +135,8 @@ ARTIFACTS: dict[str, dict] = {
             "credit / upstream — who to cite, whether to send a fix upstream",
         ],
         "template": "## <repo or paper> — <url/DOI>\n\n- licence: <MIT | …>\n"
-                    "- we borrow: <function/module/equation>\n- upstream gaps: <what is missing>\n"
-                    "- credit: <who to cite>\n- upstream fix warranted: <yes/no + why>",
+        "- we borrow: <function/module/equation>\n- upstream gaps: <what is missing>\n"
+        "- credit: <who to cite>\n- upstream fix warranted: <yes/no + why>",
         "rules": [
             "Only code actually read goes here; suspicious code goes to the Orchestrator or Critique.",
             "Never re-type versions — link .rh/ENVIRONMENT.md.",
@@ -142,12 +145,12 @@ ARTIFACTS: dict[str, dict] = {
     },
     "PLAN.md": {
         "purpose": "The approved step list — each step with owner, deliverable, verification "
-                   "command, dependencies and risk. Nothing is implemented before the user "
-                   "approves this file.",
+        "command, dependencies and risk. Nothing is implemented before the user "
+        "approves this file.",
         "location": "PLAN.md",
         "owner": "the two Planners agree; the Orchestrator merges; the user approves — with no "
-                 "planner configured (`agents.planners.models = none`) the user writes it and "
-                 "the Orchestrator reconciles it",
+        "planner configured (`agents.planners.models = none`) the user writes it and "
+        "the Orchestrator reconciles it",
         "phase": "4 PLAN (re-opened by replanning from 6/7)",
         "sections": [
             "### S<N> — <action> — one step per heading (ids like S04b are valid); a general "
@@ -159,16 +162,16 @@ ARTIFACTS: dict[str, dict] = {
             "agreement line — `agreed by <model> / <model> on <date>` (waived where the user plans)",
         ],
         "template": "### <id> — <action>\nowner: <role> | deliverable: <file>\n"
-                    "verify: <command or check>\ndepends on: <ids> | risk: <what could invalidate "
-                    "it> | kind: build | spike\ntimebox: <only for a spike>\n"
-                    "- <subtask>",
+        "verify: <command or check>\ndepends on: <ids> | risk: <what could invalidate "
+        "it> | kind: build | spike\ntimebox: <only for a spike>\n"
+        "- <subtask>",
         "rules": [
             "Two planners on different models agree, then the user approves (gates.user_approves_plan).",
-            "Every step needs a verification command or check — \"looks right\" is not one.",
+            'Every step needs a verification command or check — "looks right" is not one.',
             "Count the replan loops and write the number (`replan 1 of 2`): past the cap it is a "
             "scope question for the user, not another round (SKILL.md §4).",
             "The board is created **explicitly**: whoever owns this file turns each step into a task "
-            "with `rh add task \"<title>\" --id S0N --deliverable … --verify … --subtask …` — there is no "
+            'with `rh add task "<title>" --id S0N --deliverable … --verify … --subtask …` — there is no '
             "parser, because the plan is prose and the board must not guess.",
             "Shape is free: the file is read by people and agents, not parsed. Write it as prose, "
             "a numbered list or headings — nothing is lost by not matching a template.",
@@ -182,11 +185,11 @@ ARTIFACTS: dict[str, dict] = {
     },
     "STATUS.md": {
         "purpose": "Where the project is: current phase and step, the agent roster, blockers, "
-                   "open questions for the user, waivers, and the last ten step transitions. "
-                   "Current state, not a diary: the older history lives in the event log under "
-                   "`.rh/logs/`. The precedence is artifacts > STATUS.md > board and logs (rule 9), "
-                   "so when this file disagrees with a file on disk, the file wins and this one is "
-                   "fixed.",
+        "open questions for the user, waivers, and the last ten step transitions. "
+        "Current state, not a diary: the older history lives in the event log under "
+        "`.rh/logs/`. The precedence is artifacts > STATUS.md > board and logs (rule 9), "
+        "so when this file disagrees with a file on disk, the file wins and this one is "
+        "fixed.",
         "location": "STATUS.md",
         "owner": "Orchestrator only (never delegated — rule 9)",
         "phase": "5 STATE and later",
@@ -199,12 +202,12 @@ ARTIFACTS: dict[str, dict] = {
             "history: the last 10 one-line step transitions, newest first",
         ],
         "template": "# Status — <project name>\n"
-                    "phase: <n NAME> | step: <id> | updated: <ISO>\n"
-                    "agents: <role>=<model>  (backend: <pane>)\n"
-                    "blockers: <none | what stops the work>\n"
-                    "open questions for user: <numbered, answerable in one line>\n"
-                    "waivers:\n- rule <n>: <why>\n"
-                    "history:\n- <ISO> <step> <what changed>",
+        "phase: <n NAME> | step: <id> | updated: <ISO>\n"
+        "agents: <role>=<model>  (backend: <pane>)\n"
+        "blockers: <none | what stops the work>\n"
+        "open questions for user: <numbered, answerable in one line>\n"
+        "waivers:\n- rule <n>: <why>\n"
+        "history:\n- <ISO> <step> <what changed>",
         "rules": [
             "Update after every step and before every question to the user (rule 9).",
             "Current state, not a diary: keep this file small and trim history into `.rh/logs/`.",
@@ -221,8 +224,8 @@ ARTIFACTS: dict[str, dict] = {
     },
     "HANDOFF.md": {
         "purpose": "What the next session must do first. Written by the Orchestrator at the "
-                   "end of a session, never generated from STATUS/PLAN: it is a decision about "
-                   "the next move, not a status dump.",
+        "end of a session, never generated from STATUS/PLAN: it is a decision about "
+        "the next move, not a status dump.",
         "location": ".rh/HANDOFF.md (always under .rh/)",
         "owner": "Orchestrator only",
         "phase": "any — written when a session ends (rule 14)",
@@ -242,11 +245,11 @@ ARTIFACTS: dict[str, dict] = {
     },
     "DELIVERABLE": {
         "purpose": "The write-up: drafted from artifacts only, following the single layout in "
-                   "OUTPUT_LAYOUT.md and the target venue's own structure, with an evidence line "
-                   "for every claim. Authored in Markdown, Typst or LaTeX (project.manuscript).",
+        "OUTPUT_LAYOUT.md and the target venue's own structure, with an evidence line "
+        "for every claim. Authored in Markdown, Typst or LaTeX (project.manuscript).",
         "location": "named by project.deliverable: MANUSCRIPT.* / REPORT.* / LETTER.* (format per "
-                    "project.manuscript), SLIDES.md, NOTES.md, or project.deliverable_file for other; "
-                    "at the project root or in .rh/",
+        "project.manuscript), SLIDES.md, NOTES.md, or project.deliverable_file for other; "
+        "at the project root or in .rh/",
         "owner": "Writer (Reviewer checks, Critique signs off)",
         "phase": "8 DELIVERABLE",
         "sections": [
@@ -254,7 +257,7 @@ ARTIFACTS: dict[str, dict] = {
             "the disclosures the venue requires (limitations, data availability, …)",
         ],
         "template": "<follow the venue and the single layout in OUTPUT_LAYOUT.md; "
-                    "this file does not prescribe a house format>",
+        "this file does not prescribe a house format>",
         "rules": [
             "No result without a file: an unsupported number does not exist (rule 7).",
             "Every claim block ends with its own `evidence: <path>[, <path>]` line — the results "
@@ -280,7 +283,7 @@ ARTIFACTS: dict[str, dict] = {
             "and a changed file makes that pass stale until it is re-run (rule 18). `rh status` "
             "reports the stale pass.",
             "An integrity or coverage sentence names its denominator and its unknowns "
-            "(`12 of 42 references opened; 3 paywalled`). \"All checks passed\" with no named "
+            '(`12 of 42 references opened; 3 paywalled`). "All checks passed" with no named '
             "population is an unsupported claim, and rule 7 deletes it.",
         ],
         "consumers": "the user, phase 9 CLOSE",
@@ -308,8 +311,15 @@ def resolve(name: str) -> str | None:
 
 def names() -> list[str]:
     """Artifact names in pipeline order: ENVIRONMENT.md first, then one per phase."""
-    order = ["ENVIRONMENT.md", "PROBLEM.md", "LITERATURE.md", "OUTPUT_LAYOUT.md", "GAPS.md",
-             "PLAN.md", "STATUS.md", "HANDOFF.md", "DELIVERABLE"]
+    order = [
+        "ENVIRONMENT.md",
+        "PROBLEM.md",
+        "LITERATURE.md",
+        "OUTPUT_LAYOUT.md",
+        "GAPS.md",
+        "PLAN.md",
+        "STATUS.md",
+        "HANDOFF.md",
+        "DELIVERABLE",
+    ]
     return [n for n in order if n in ARTIFACTS]
-
-

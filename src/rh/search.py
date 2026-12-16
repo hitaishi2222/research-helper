@@ -3,6 +3,7 @@
 Uses rg when available (fast, gitignore-aware), falls back to a pure-Python
 scan. Structures files with anchors so `rh add` grouping helps retrieval.
 """
+
 from __future__ import annotations
 
 import re
@@ -19,9 +20,18 @@ SEARCHABLE_SUFFIXES = {".md", ".txt", ".json", ".bib", ".tex"}
 # yesterday's answer next to today's) and `tmp/` is transient render output. Logs and
 # notes ARE searched — they are the project's written record.
 SKIP_DIRS = {".bak", "tmp"}
-SEARCHABLE_NAMES = {"ENVIRONMENT.md", "CHECKLIST.md", "PROBLEM.md", "PLAN.md", "STATUS.md",
-                    "LITERATURE.md", "OUTPUT_LAYOUT.md", "GAPS.md",
-                    "tasks.json", "env.json"}
+SEARCHABLE_NAMES = {
+    "ENVIRONMENT.md",
+    "CHECKLIST.md",
+    "PROBLEM.md",
+    "PLAN.md",
+    "STATUS.md",
+    "LITERATURE.md",
+    "OUTPUT_LAYOUT.md",
+    "GAPS.md",
+    "tasks.json",
+    "env.json",
+}
 
 
 @dataclass
@@ -81,7 +91,9 @@ def candidate_files(root: Path) -> list[Path]:
     return out
 
 
-def search_rg(root: Path, query: str, *, smart_case: bool = True, max_hits: int = 50) -> list[Hit]:
+def search_rg(
+    root: Path, query: str, *, smart_case: bool = True, max_hits: int = 50
+) -> list[Hit]:
     files = candidate_files(root)
     if not files:
         return []
@@ -92,7 +104,9 @@ def search_rg(root: Path, query: str, *, smart_case: bool = True, max_hits: int 
         cmd.append("--ignore-case")
     cmd += ["-e", query, "--", *[str(f) for f in files]]
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=30, check=False
+        )
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return []
     hits: list[Hit] = []

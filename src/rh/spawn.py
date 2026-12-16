@@ -150,7 +150,11 @@ def find_template(env: dict, role: str) -> tuple[str, str]:
 
 
 def launch_plan(
-    root: Path, env: dict, role: str, prompt: str, prompt_file: Path,
+    root: Path,
+    env: dict,
+    role: str,
+    prompt: str,
+    prompt_file: Path,
     agent_name: str = "",
 ) -> dict:
     """Resolve the argv that starts `role`, using the command written in env.json.
@@ -376,7 +380,9 @@ def spawn_preview(root: Path, env: dict, role: str, plan: dict) -> dict:
     if not template:
         # No hand-written pane template: the configured backend's data owns it.
         backend = str(agents.get("backend") or "").strip().lower()
-        template = str((config.load_backends().get(backend) or {}).get("spawn") or "").strip()
+        template = str(
+            (config.load_backends().get(backend) or {}).get("spawn") or ""
+        ).strip()
         source = f"backends.{backend}" if template else ""
     if template:
         notes: list[str] = []
@@ -599,8 +605,13 @@ def role_tasks(store: TaskStore, role: str, limit: int = 8) -> list[dict]:
 
 
 def build_role_prompt(
-    root: Path, env: dict, role: str, store: TaskStore, extra: str = "",
-    agent_name: str = "", task_id: str = "",
+    root: Path,
+    env: dict,
+    role: str,
+    store: TaskStore,
+    extra: str = "",
+    agent_name: str = "",
+    task_id: str = "",
 ) -> str:
     """The prompt `rh spawn` hands to a role agent.
 
@@ -677,12 +688,27 @@ def build_role_prompt(
         lines.append("Unmet gates you must not paper over:")
         lines += [f"  - {p}" for p in gate["problems"]]
     if task_id:
-        lines += [
-            "",
-            f"Your board task for this session is {task_id}: work only that task, and its "
-            f"deliverable is your report (`{report_rel}`) — `rh spawn --task` already "
-            "points it there.",
-        ]
+        linked = store.get(task_id) if task_id else None
+        declared = str((linked or {}).get("deliverable") or "").strip()
+        report_only = not declared or all(
+            part.strip().replace("\\", "/").startswith(f"{paths.RH_DIR}/reports/")
+            for part in re.split(r"[;,\n]", declared)
+            if part.strip()
+        )
+        if report_only:
+            lines += [
+                "",
+                f"Your board task for this session is {task_id}: work only that task, and its "
+                f"deliverable is your report (`{report_rel}`) — `rh spawn --task` already "
+                "points it there.",
+            ]
+        else:
+            lines += [
+                "",
+                f"Your board task for this session is {task_id}: work only that task. Its "
+                f"declared deliverable is `{declared}` — keep it; write your report to "
+                f"`{report_rel}` as usual.",
+            ]
     tasks = role_tasks(store, role)
     if tasks:
         lines += ["", f"Tasks on the board for this role (owner={role}):"]

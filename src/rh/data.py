@@ -15,6 +15,7 @@ learned is thrown away and no stale number sits beside a current one.
 unchanged; a re-render that differs only in metadata (PNG timestamps) counts as
 changed. Write deterministic outputs.`
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -91,7 +92,9 @@ class DataStore:
             return empty
         if not isinstance(data, dict) or not isinstance(data.get("entries", []), list):
             if strict:
-                raise ValueError(f"{self.file} has no `entries` list — nothing was written")
+                raise ValueError(
+                    f"{self.file} has no `entries` list — nothing was written"
+                )
             self.corrupt = True
             return empty
         data.setdefault("entries", [])
@@ -113,20 +116,23 @@ class DataStore:
         )
 
     def _retire(self, data: dict, entry: dict, *, by: str, reason: str) -> None:
-        """Archive the result file, remove it, and keep its record as superseded."""
+        """Archive the result file, remove it, and keep its record as superseded.
+
+        A result already missing on disk still retires: the metadata and reason
+        are the record, and refusing to drop a missing file trapped the entry.
+        """
         oldpath = _abs(self.root, str(entry["result"]))
-        if not oldpath.is_file():
-            raise ValueError(
-                f"{entry['result']} is registered but missing on disk — nothing to archive"
-            )
-        archived = paths.backup_file(self.root, oldpath)
-        oldpath.unlink()
+        archive = ""
+        if oldpath.is_file():
+            archived = paths.backup_file(self.root, oldpath)
+            oldpath.unlink()
+            archive = _rel(self.root, archived)
         entry["state"] = "superseded"
         entry["superseded"] = {
             "at": now_iso(),
             "by": by,
             "reason": reason,
-            "archive": _rel(self.root, archived),
+            "archive": archive,
         }
         entry["updated_at"] = now_iso()
 
@@ -137,8 +143,8 @@ class DataStore:
         *,
         script: str,
         sources: list[str] | None = None,
-        note: str = "",
-        task: str = "",
+        note: str | None = None,
+        task: str | None = None,
         replaces: str = "",
         reason: str = "",
         reattest: bool = False,
@@ -156,12 +162,17 @@ class DataStore:
             raise ValueError(f"{result} does not exist — register what was produced")
         spath = _abs(self.root, script)
         if not spath.is_file():
-            raise ValueError(f"script {script} does not exist — a result needs its script")
+            raise ValueError(
+                f"script {script} does not exist — a result needs its script"
+            )
+        rkey = _rel(self.root, rpath)
+        existing = self._current(data, rkey)
+        if sources is None and existing is not None:
+            sources = list(existing.get("sources") or [])
         srcs = [s for s in (sources or []) if str(s).strip()]
         for src in srcs:
             if not _abs(self.root, src).is_file():
                 raise ValueError(f"datasheet {src} does not exist")
-        rkey = _rel(self.root, rpath)
 
         if replaces:
             oldkey = _rel(self.root, _abs(self.root, replaces))
@@ -195,8 +206,12 @@ class DataStore:
             )
 
         digest, rmeta = _hash(rpath)
-        entry = self._current(data, rkey)
+        entry = existing
         known = entry is not None
+        if note is None:
+            note = entry.get("note", "") if known else ""
+        if task is None:
+            task = entry.get("task", "") if known else ""
         if entry is None:
             if reattest:
                 raise ValueError(
@@ -227,7 +242,11 @@ class DataStore:
         ):
             # A script/datasheet edit after the run: keep the prior attestation
             # visible instead of overwriting it silently.
-            entry.setdefault("provenance", []).append(
+            history = entry.get("provenance")
+            if not isinstance(history, list):
+                history = []
+                entry["provenance"] = history
+            history.append(
                 {
                     "at": now_iso(),
                     "kind": "reattest" if reattest else "repin",
@@ -241,8 +260,8 @@ class DataStore:
             {
                 "script": _rel(self.root, spath),
                 "sources": list(source_hashes),
-                "note": note,
-                "task": task,
+                "note": str(note or ""),
+                "task": str(task or ""),
                 "sha256": digest,
                 "script_sha256": script_digest,
                 "source_sha256": source_hashes,
@@ -267,7 +286,9 @@ class DataStore:
         if entry is None:
             raise ValueError(f"{result} is not registered — `rh data ls`")
         if not str(reason).strip():
-            raise ValueError("rh data drop needs --reason: say why the result is retired")
+            raise ValueError(
+                "rh data drop needs --reason: say why the result is retired"
+            )
         self._retire(data, entry, by="", reason=str(reason).strip())
         self.save(data)
         return entry

@@ -8,6 +8,7 @@ Exec-in-place is deliberate: the Orchestrator must run where the user called
 it. Parallel agents spawned later by the Orchestrator are its own business
 (`agents.backend` + the tmux/herdr/tuios skills), not `rh resume`'s.
 """
+
 from __future__ import annotations
 
 import shutil
@@ -24,12 +25,20 @@ def detect_agent_clis() -> list[str]:
     return [c for c in AGENT_CLIS if shutil.which(c)]
 
 
-def choose_interactively(title: str, options: list[str], *, allow_none: bool = False) -> str | None:
+def choose_interactively(
+    title: str, options: list[str], *, allow_none: bool = False
+) -> str | None:
     """Numbered in-CLI picker. Returns choice, or None when 'none' chosen."""
     print(ui.colorize(f"? {title}", ui.BOLD))
-    shown = list(options) + (["none (print the prompt instead of spawning)"] if allow_none else [])
+    shown = list(options) + (
+        ["none (print the prompt instead of spawning)"] if allow_none else []
+    )
     for i, opt in enumerate(shown, 1):
-        marker = ui.colorize("  (not on PATH)", ui.YELLOW) if opt.endswith("(not on PATH)") else ""
+        marker = (
+            ui.colorize("  (not on PATH)", ui.YELLOW)
+            if opt.endswith("(not on PATH)")
+            else ""
+        )
         print(f"  {i}) {opt}{marker}")
     while True:
         try:
@@ -50,11 +59,19 @@ def next_tasks(store: TaskStore) -> list[dict]:
     """working first, then idle, ordered by phase then id."""
     tasks = store.list()
     prio = {"working": 0, "idle": 1, "complete": 2, "cancelled": 3}
-    return sorted(tasks, key=lambda t: (prio.get(t["state"], 3), t["phase"], t["id"]))[:5]
+    return sorted(tasks, key=lambda t: (prio.get(t["state"], 3), t["phase"], t["id"]))[
+        :5
+    ]
 
 
-def build_prompt(root: Path, env: dict, gate: dict, store: TaskStore, extra: str = "",
-                 include_role_file: bool = False) -> str:
+def build_prompt(
+    root: Path,
+    env: dict,
+    gate: dict,
+    store: TaskStore,
+    extra: str = "",
+    include_role_file: bool = False,
+) -> str:
     """The FIRST message the harness receives: load the skill, then follow it.
 
     Deliberately short. Project state lives in `.rh/CHECKLIST.md` / `rh tasks phase` /
@@ -69,6 +86,7 @@ def build_prompt(root: Path, env: dict, gate: dict, store: TaskStore, extra: str
     if include_role_file:
         try:
             from . import agents as agents_mod
+
             role_text = (agents_mod.read_role(root, "orchestrator") or "").strip()
         except (ImportError, OSError):
             role_text = ""
@@ -100,7 +118,9 @@ def build_prompt(root: Path, env: dict, gate: dict, store: TaskStore, extra: str
     return "\n".join(lines)
 
 
-def resolve_agent_cli(args_cli: str | None, env: dict, *, interactive: bool = True) -> tuple[str | None, bool]:
+def resolve_agent_cli(
+    args_cli: str | None, env: dict, *, interactive: bool = True
+) -> tuple[str | None, bool]:
     cfg = (env.get("agents", {}) or {}).get("cli", "")
     installed = detect_agent_clis()
     pick = args_cli or cfg
@@ -109,9 +129,13 @@ def resolve_agent_cli(args_cli: str | None, env: dict, *, interactive: bool = Tr
     if not interactive:
         return None, True
     if not installed:
-        manual = input("No coding-agent CLI found (pi/claude/opencode/...). Enter command to run: ").strip()
+        manual = input(
+            "No coding-agent CLI found (pi/claude/opencode/...). Enter command to run: "
+        ).strip()
         return (manual or None), True
-    pick = choose_interactively("Which agent CLI should run the project?", installed, allow_none=True)
+    pick = choose_interactively(
+        "Which agent CLI should run the project?", installed, allow_none=True
+    )
     return pick, True
 
 

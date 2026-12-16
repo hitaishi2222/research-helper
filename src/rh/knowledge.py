@@ -22,6 +22,7 @@ removing knowledge is the user's, at the file level.
 `shortcut: substring LIKE search, not FTS5 — when the DB grows past ~10k rows
 with ranking needs, add an FTS5 index over the same columns.`
 """
+
 from __future__ import annotations
 
 import json
@@ -200,8 +201,13 @@ class KnowledgeStore:
         return self._taste_row(row)
 
     def add_taste(
-        self, topic: str, rule: str, *, why: str = "",
-        tags: list[str] | None = None, origin: str = "",
+        self,
+        topic: str,
+        rule: str,
+        *,
+        why: str = "",
+        tags: list[str] | None = None,
+        origin: str = "",
     ) -> dict:
         """One coding preference under a topic slug; never applied without asking."""
         topic = slugify_topic(topic)
@@ -221,18 +227,29 @@ class KnowledgeStore:
             cur = conn.execute(
                 "INSERT INTO tastes (topic,rule,why,tags,origin,created_at,updated_at)"
                 " VALUES (?,?,?,?,?,?,?)",
-                (topic, rule.strip(), why.strip(), ",".join(_norm_tags(tags)),
-                 origin.strip(), now, now),
+                (
+                    topic,
+                    rule.strip(),
+                    why.strip(),
+                    ",".join(_norm_tags(tags)),
+                    origin.strip(),
+                    now,
+                    now,
+                ),
             )
             entry = self._get_taste(conn, cur.lastrowid)
-        return {"entry": entry, "duplicate": dup,
-                "warnings": self._warnings("taste", {"rule": entry["rule"]})}
+        return {
+            "entry": entry,
+            "duplicate": dup,
+            "warnings": self._warnings("taste", {"rule": entry["rule"]}),
+        }
 
     def list_tastes(self, *, topic: str = "") -> list[dict]:
         sql = "SELECT * FROM tastes WHERE 1=1"
         params: list = []
         if topic:
-            sql += " AND topic=?"; params.append(slugify_topic(topic))
+            sql += " AND topic=?"
+            params.append(slugify_topic(topic))
         sql += " ORDER BY topic, id"
         with self._connect() as conn:
             return [self._taste_row(r) for r in conn.execute(sql, params)]
@@ -264,8 +281,11 @@ class KnowledgeStore:
                 (*updates.values(), now_iso(), int(ident)),
             )
             entry = self._get_taste(conn, int(ident))
-        return {"entry": entry, "duplicate": None,
-                "warnings": self._warnings("taste", {"rule": entry["rule"]})}
+        return {
+            "entry": entry,
+            "duplicate": None,
+            "warnings": self._warnings("taste", {"rule": entry["rule"]}),
+        }
 
     def delete_taste(self, ident: int) -> dict:
         """Forget one taste for good — the user's own `rh taste delete`."""
@@ -297,27 +317,46 @@ class KnowledgeStore:
         if not str(title).strip():
             raise ValueError("a title is required — one short line")
         if not str(detail).strip():
-            raise ValueError("detail (-m) is required — what happened / the instruction")
+            raise ValueError(
+                "detail (-m) is required — what happened / the instruction"
+            )
         now = now_iso()
         with self._connect() as conn:
             dup = self._duplicate(conn, kind, topic, title)
             if link_id is not None:
                 other = "learning" if kind == "mistake" else "mistake"
                 if kind == "instruction":
-                    raise ValueError("instructions do not link — link mistakes and learnings")
+                    raise ValueError(
+                        "instructions do not link — link mistakes and learnings"
+                    )
                 self._get_row(conn, other, int(link_id))  # must exist
             cur = conn.execute(
                 f"INSERT INTO {TABLES[kind]} (topic,title,detail,fix,tags,origin,created_at,updated_at)"
                 " VALUES (?,?,?,?,?,?,?,?)",
-                (topic, title.strip(), detail.strip(), fix.strip(),
-                 ",".join(_norm_tags(tags)), origin.strip(), now, now),
+                (
+                    topic,
+                    title.strip(),
+                    detail.strip(),
+                    fix.strip(),
+                    ",".join(_norm_tags(tags)),
+                    origin.strip(),
+                    now,
+                    now,
+                ),
             )
             entry = self._get_row(conn, kind, cur.lastrowid)
             if link_id is not None:
-                pair = (entry["id"], int(link_id)) if kind == "mistake" else (int(link_id), entry["id"])
+                pair = (
+                    (entry["id"], int(link_id))
+                    if kind == "mistake"
+                    else (int(link_id), entry["id"])
+                )
                 conn.execute("INSERT OR IGNORE INTO links VALUES (?,?)", pair)
-        return {"entry": entry, "duplicate": dup,
-                "warnings": self._warnings(kind, entry)}
+        return {
+            "entry": entry,
+            "duplicate": dup,
+            "warnings": self._warnings(kind, entry),
+        }
 
     def add_map(
         self,
@@ -338,7 +377,10 @@ class KnowledgeStore:
             raise ValueError("--problem is required — the clean problem statement")
         clean_vars = []
         for v in variations or []:
-            if not str(v.get("when") or "").strip() or not str(v.get("then") or "").strip():
+            if (
+                not str(v.get("when") or "").strip()
+                or not str(v.get("then") or "").strip()
+            ):
                 raise ValueError("each variation needs both --when and --then")
             clean_vars.append({"when": v["when"].strip(), "then": v["then"].strip()})
         now = now_iso()
@@ -347,14 +389,24 @@ class KnowledgeStore:
             cur = conn.execute(
                 "INSERT INTO map (topic,problem,approach,steps,variations,tags,origin,created_at,updated_at)"
                 " VALUES (?,?,?,?,?,?,?,?,?)",
-                (topic, problem.strip(), approach.strip(),
-                 json.dumps([s.strip() for s in (steps or []) if str(s).strip()]),
-                 json.dumps(clean_vars), ",".join(_norm_tags(tags)),
-                 origin.strip(), now, now),
+                (
+                    topic,
+                    problem.strip(),
+                    approach.strip(),
+                    json.dumps([s.strip() for s in (steps or []) if str(s).strip()]),
+                    json.dumps(clean_vars),
+                    ",".join(_norm_tags(tags)),
+                    origin.strip(),
+                    now,
+                    now,
+                ),
             )
             entry = self._get_row(conn, "map", cur.lastrowid)
-        return {"entry": entry, "duplicate": dup,
-                "warnings": self._warnings("map", entry)}
+        return {
+            "entry": entry,
+            "duplicate": dup,
+            "warnings": self._warnings("map", entry),
+        }
 
     def edit(self, kind: str, ident: int, **fields) -> dict:
         """Correct an entry in place (agents' own recording mistakes included).
@@ -375,7 +427,9 @@ class KnowledgeStore:
             raise ValueError(f"cannot edit {kind} field(s): {', '.join(sorted(bad))}")
         updates = {k: v for k, v in fields.items() if v is not None}
         if not updates:
-            raise ValueError("nothing to edit — pass --title/--detail/--fix/--topic/--tag/--from")
+            raise ValueError(
+                "nothing to edit — pass --title/--detail/--fix/--topic/--tag/--from"
+            )
         if "topic" in updates:
             updates["topic"] = slugify_topic(updates["topic"])
             if not updates["topic"]:
@@ -393,8 +447,11 @@ class KnowledgeStore:
                 (*updates.values(), now_iso(), int(ident)),
             )
             entry = self._get_row(conn, kind, int(ident))
-        return {"entry": entry, "duplicate": None,
-                "warnings": self._warnings(kind, entry)}
+        return {
+            "entry": entry,
+            "duplicate": None,
+            "warnings": self._warnings(kind, entry),
+        }
 
     def add_step(self, map_id: int, step: str) -> dict:
         if not str(step).strip():
@@ -402,8 +459,10 @@ class KnowledgeStore:
         with self._connect() as conn:
             entry = self._get_row(conn, "map", int(map_id))
             steps = entry["steps"] + [step.strip()]
-            conn.execute("UPDATE map SET steps=?, updated_at=? WHERE id=?",
-                         (json.dumps(steps), now_iso(), int(map_id)))
+            conn.execute(
+                "UPDATE map SET steps=?, updated_at=? WHERE id=?",
+                (json.dumps(steps), now_iso(), int(map_id)),
+            )
             return self._get_row(conn, "map", int(map_id))
 
     def add_variation(self, map_id: int, when: str, then: str) -> dict:
@@ -411,9 +470,13 @@ class KnowledgeStore:
             raise ValueError("a variation needs both --when and --then")
         with self._connect() as conn:
             entry = self._get_row(conn, "map", int(map_id))
-            variations = entry["variations"] + [{"when": when.strip(), "then": then.strip()}]
-            conn.execute("UPDATE map SET variations=?, updated_at=? WHERE id=?",
-                         (json.dumps(variations), now_iso(), int(map_id)))
+            variations = entry["variations"] + [
+                {"when": when.strip(), "then": then.strip()}
+            ]
+            conn.execute(
+                "UPDATE map SET variations=?, updated_at=? WHERE id=?",
+                (json.dumps(variations), now_iso(), int(map_id)),
+            )
             return self._get_row(conn, "map", int(map_id))
 
     def set_steps(self, map_id: int, steps: list[str]) -> dict:
@@ -425,24 +488,35 @@ class KnowledgeStore:
         clean = [str(s).strip() for s in steps if str(s).strip()]
         with self._connect() as conn:
             self._get_row(conn, "map", int(map_id))
-            conn.execute("UPDATE map SET steps=?, updated_at=? WHERE id=?",
-                         (json.dumps(clean), now_iso(), int(map_id)))
+            conn.execute(
+                "UPDATE map SET steps=?, updated_at=? WHERE id=?",
+                (json.dumps(clean), now_iso(), int(map_id)),
+            )
             return self._get_row(conn, "map", int(map_id))
 
     def set_variations(self, map_id: int, variations: list[dict]) -> dict:
         """Replace a map's `{when, then}` variations (same web-UI surface)."""
         clean = []
         for v in variations:
-            if not str(v.get("when") or "").strip() or not str(v.get("then") or "").strip():
+            if (
+                not str(v.get("when") or "").strip()
+                or not str(v.get("then") or "").strip()
+            ):
                 raise ValueError("each variation needs both a condition and a path")
-            clean.append({"when": str(v["when"]).strip(), "then": str(v["then"]).strip()})
+            clean.append(
+                {"when": str(v["when"]).strip(), "then": str(v["then"]).strip()}
+            )
         with self._connect() as conn:
             self._get_row(conn, "map", int(map_id))
-            conn.execute("UPDATE map SET variations=?, updated_at=? WHERE id=?",
-                         (json.dumps(clean), now_iso(), int(map_id)))
+            conn.execute(
+                "UPDATE map SET variations=?, updated_at=? WHERE id=?",
+                (json.dumps(clean), now_iso(), int(map_id)),
+            )
             return self._get_row(conn, "map", int(map_id))
 
-    def retire(self, kind: str, ident: int, reason: str, superseded_by: str = "") -> dict:
+    def retire(
+        self, kind: str, ident: int, reason: str, superseded_by: str = ""
+    ) -> dict:
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {KINDS}")
         if not str(reason).strip():
@@ -458,7 +532,9 @@ class KnowledgeStore:
             if target:
                 self._get_row(conn, target_kind, int(target_id))
             if entry["state"] == "retired":
-                raise ValueError(f"{kind} #{ident} is already retired ({entry['retire_reason']})")
+                raise ValueError(
+                    f"{kind} #{ident} is already retired ({entry['retire_reason']})"
+                )
             conn.execute(
                 f"UPDATE {TABLES[kind]} SET state='retired', retire_reason=?,"
                 " superseded_by=?, updated_at=? WHERE id=?",
@@ -494,14 +570,22 @@ class KnowledgeStore:
             links: dict[str, list[dict]] = {}
             if kind == "mistake":
                 links["learnings"] = [
-                    self._row("learning", r) for r in conn.execute(
+                    self._row("learning", r)
+                    for r in conn.execute(
                         "SELECT l.* FROM learnings l JOIN links k ON k.learning_id=l.id"
-                        " WHERE k.mistake_id=? ORDER BY l.id", (entry["id"],))]
+                        " WHERE k.mistake_id=? ORDER BY l.id",
+                        (entry["id"],),
+                    )
+                ]
             elif kind == "learning":
                 links["mistakes"] = [
-                    self._row("mistake", r) for r in conn.execute(
+                    self._row("mistake", r)
+                    for r in conn.execute(
                         "SELECT m.* FROM mistakes m JOIN links k ON k.mistake_id=m.id"
-                        " WHERE k.learning_id=? ORDER BY m.id", (entry["id"],))]
+                        " WHERE k.learning_id=? ORDER BY m.id",
+                        (entry["id"],),
+                    )
+                ]
             if entry.get("superseded_by"):
                 skind, _, sid = entry["superseded_by"].partition(":")
                 try:
@@ -511,7 +595,11 @@ class KnowledgeStore:
             return {"entry": entry, "links": links}
 
     def list_entries(
-        self, kind: str, *, topic: str = "", include_retired: bool = False,
+        self,
+        kind: str,
+        *,
+        topic: str = "",
+        include_retired: bool = False,
         open_only: bool = False,
     ) -> list[dict]:
         if kind not in KINDS:
@@ -519,7 +607,8 @@ class KnowledgeStore:
         sql = f"SELECT * FROM {TABLES[kind]} WHERE 1=1"
         params: list = []
         if topic:
-            sql += " AND topic=?"; params.append(slugify_topic(topic))
+            sql += " AND topic=?"
+            params.append(slugify_topic(topic))
         if not include_retired:
             sql += " AND state='active'"
         sql += " ORDER BY id"
@@ -534,9 +623,18 @@ class KnowledgeStore:
             found: dict[str, dict] = {}
 
             def ensure(topic):
-                return found.setdefault(topic, {"topic": topic, "mistakes": 0,
-                                                "learnings": 0, "instructions": 0,
-                                                "map": 0, "open_map": 0})
+                return found.setdefault(
+                    topic,
+                    {
+                        "topic": topic,
+                        "mistakes": 0,
+                        "learnings": 0,
+                        "instructions": 0,
+                        "map": 0,
+                        "open_map": 0,
+                    },
+                )
+
             for kind in ENTRY_KINDS:
                 plural = TABLES[kind]
                 for row in conn.execute(
@@ -549,9 +647,7 @@ class KnowledgeStore:
                 "SELECT topic, COUNT(*) c FROM map WHERE state='active' GROUP BY topic"
             ):
                 ensure(row["topic"])["map"] = row["c"]
-            for row in conn.execute(
-                "SELECT DISTINCT topic FROM map"
-            ):
+            for row in conn.execute("SELECT DISTINCT topic FROM map"):
                 ensure(row["topic"])
             for row in conn.execute(
                 "SELECT topic, COUNT(*) c FROM map WHERE state='active' AND steps='[]' GROUP BY topic"
@@ -577,11 +673,14 @@ class KnowledgeStore:
         out: list[dict] = []
         with self._connect() as conn:
             for k in kinds:
-                cols = " OR ".join(f"{c} LIKE ? ESCAPE '\\'" for c in self._SEARCH_COLS[k])
+                cols = " OR ".join(
+                    f"{c} LIKE ? ESCAPE '\\'" for c in self._SEARCH_COLS[k]
+                )
                 sql = f"SELECT * FROM {TABLES[k]} WHERE state='active' AND ({cols})"
                 params: list = [pattern] * len(self._SEARCH_COLS[k])
                 if topic:
-                    sql += " AND topic=?"; params.append(slugify_topic(topic))
+                    sql += " AND topic=?"
+                    params.append(slugify_topic(topic))
                 sql += " ORDER BY id"
                 out.extend(self._row(k, r) for r in conn.execute(sql, params))
         return out

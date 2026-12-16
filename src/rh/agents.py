@@ -348,9 +348,7 @@ def _body(role: str) -> str:
             f"Role: <name the job and the phase it serves>\n"
             f"Owns: <files this role may write>\n"
             f"May: <actions allowed>\n"
-            f"May not: <actions refused>\n"
-            + ROLE_FOOTER.format(role=role)
-            + TAILOR
+            f"May not: <actions refused>\n" + ROLE_FOOTER.format(role=role) + TAILOR
         )
     purpose, owns, may, may_not = scope
     return (
@@ -358,9 +356,7 @@ def _body(role: str) -> str:
         f"Role: {purpose}\n"
         f"Owns: {owns}\n"
         f"May: {may}.\n"
-        f"May not: {may_not}.\n"
-        + ROLE_FOOTER.format(role=role)
-        + TAILOR
+        f"May not: {may_not}.\n" + ROLE_FOOTER.format(role=role) + TAILOR
     )
 
 
@@ -428,7 +424,9 @@ def _read_manifest(root: Path) -> dict[str, str]:
 def _write_manifest(root: Path, manifest: dict[str, str]) -> None:
     path = _manifest_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
 
 
 def _file_digest(p: Path) -> str:
@@ -541,13 +539,42 @@ def write_one(root: Path, role: str) -> Path:
 _CONTRACT_LINE = re.compile(r"^\s*contract:\s*rh\s+\d+\.\d+\.\d+.*$")
 
 
+def _norm_clause(line: str) -> str:
+    return re.sub(r"\s+", " ", line.strip()).lower()
+
+
+def _heading_key(line: str) -> str:
+    """Canonical key of a scaffold heading, ignoring parentheticals and punctuation."""
+    stripped = line.strip().lstrip("#").strip()
+    if not stripped or line[:1].isspace() or stripped.startswith(("-", "*")):
+        return ""
+    head = re.split(r"\s+\(|:", stripped, maxsplit=1)[0]
+    return re.sub(r"[^a-z0-9]+", " ", head.lower()).strip()
+
+
+def _is_section_heading(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped or line[:1].isspace() or stripped.startswith(("-", "*", "#")):
+        return False
+    low = stripped.lower()
+    return stripped.endswith(":") or low.startswith("the launch command for this role")
+
+
+def _is_boilerplate_heading(key: str) -> bool:
+    return key.startswith("tailor for this project") or key.startswith(
+        "the launch command for this role"
+    )
+
+
 def refresh_clauses(text: str, role: str) -> tuple[str, list[str]]:
     """Append the current scaffold's missing clauses to a tailored role file.
 
     Returns `(new_text, changed)`; `changed` is empty when the file already
     matches the running contract. A clause is placed after the scaffold line it
     follows, so the file's own lines keep their order and text; a block already
-    present is never repeated.
+    present is never repeated. A section whose heading or wording the project
+    tailored is left alone — exact-line matching alone treated a reworded
+    section as missing and appended a second copy of the whole block.
     """
     from difflib import SequenceMatcher
 
@@ -555,59 +582,126 @@ def refresh_clauses(text: str, role: str) -> tuple[str, list[str]]:
     role = (role or "").strip().lower()
     old = [line for line in text.splitlines() if not _CONTRACT_LINE.match(line)]
     new = [line for line in scaffold.splitlines() if not _CONTRACT_LINE.match(line)]
-    # the file's last line matching a scaffold line: where a block of that
-    # scaffold lands in a tailored file that may have its own additions
-    last = {}
+    old_norm = {_norm_clause(line) for line in old if line.strip()}
+    old_keys = {
+        _heading_key(line)
+        for line in old
+        if line.strip()
+        and not line[:1].isspace()
+        and not line.strip().startswith(("-", "*"))
+    }
+    old_keys.discard("")
+
+    starts = [i for i, line in enumerate(new) if _is_section_heading(line)]
+    ranges: list[tuple[int, int, str]] = []
+    for pos, idx in enumerate(starts):
+        end = starts[pos + 1] if pos + 1 < len(starts) else len(new)
+        ranges.append((idx, end, _heading_key(new[idx])))
+    section_action: dict[int, str] = {}
+    for idx, end, key in ranges:
+        heading_exact = _norm_clause(new[idx]) in old_norm
+        if key in old_keys:
+            action = "diff" if heading_exact else "skip"
+        elif _is_boilerplate_heading(key):
+            action = "skip"  # a tailored file removed/replaced the placeholder
+        else:
+            shared = any(
+                _norm_clause(line) in old_norm
+                for line in new[idx + 1 : end]
+                if line.strip()
+            )
+            action = "skip" if shared else "new_section"
+        for j in range(idx, end):
+            section_action[j] = action
+
+    last: dict[str, int] = {}
     for i, line in enumerate(old):
         if line.strip():
-            last[line.strip()] = i
-    blocks: list[tuple[str, list[str]]] = []
-    for tag, _i1, _i2, j1, j2 in SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
-        if tag not in ("insert", "replace") or j1 == 0:
-            continue  # a title is never a clause anchor
-        block = new[j1:j2]
-        if not any(line.strip() for line in block):
-            continue
-        anchor = new[j1 - 1].strip()
-        if last.get(anchor) is None:
-            continue  # the anchor itself is a line this file does not carry
-        if tag == "replace":
-            if _i2 > _i1:
-                continue  # the file has its own line there, not a gap
-            following = new[j2].strip() if j2 < len(new) else ""
-            if following and following not in last:
-                continue
-        blocks.append((anchor, block))
-    claw = [line for line in new if line.strip() == "Rules carried into every session:"]
-    if claw and "Rules carried into every session:" not in text:
-        # a pre-contract scaffold: the whole clause section is new to this file
-        anchor = next((line.strip() for line in reversed(old) if line.startswith("May not:")), "")
-        start = next((i for i, line in enumerate(new)
-                      if line.strip() == "Rules carried into every session:"), None)
-        if start is not None and anchor in last:
-            body = new[start:]
-            cut = next((i for i, line in enumerate(body)
-                        if line.strip().startswith("The launch command for this role")), len(body))
-            blocks.append((anchor, body[:cut]))
+            last[_norm_clause(line)] = i
+
     added: list[str] = []
-    inserts: dict[int, list[str]] = {}
-    for anchor, block in blocks:
-        fresh = [line for line in block
-                 if line.strip() and line.strip() not in {l.strip() for l in old}]
+    inserts: dict[int, list[tuple[bool, list[str]]]] = {}
+
+    def _anchor_before(j: int) -> int | None:
+        for k in range(j - 1, -1, -1):
+            line = new[k].strip()
+            if line and _norm_clause(line) in old_norm:
+                return last[_norm_clause(line)]
+        return None
+
+    # Genuinely new sections (no scaffold line of the section exists in the file).
+    for idx, end, _key in ranges:
+        if section_action.get(idx) != "new_section":
+            continue
+        anchor = _anchor_before(idx)
+        if anchor is None:
+            continue
+        block = [
+            line
+            for line in new[idx:end]
+            if line.strip() and _norm_clause(line) not in old_norm
+        ]
+        if not block:
+            continue
+        inserts.setdefault(anchor, []).append((True, block))
+        added.extend(line.strip() for line in block if line.strip())
+
+    # Line-level additions inside blocks whose exact heading the file still
+    # carries. Only the missing lines are inserted, never the whole block.
+    planned = {_norm_clause(line) for line in added}
+    for tag, i1, i2, j1, j2 in SequenceMatcher(
+        None, old, new, autojunk=False
+    ).get_opcodes():
+        if tag not in ("insert", "replace") or j1 == 0:
+            continue
+        if tag == "replace" and i2 > i1:
+            continue  # the file has its own line there, not a gap
+        block_indices = [
+            j for j in range(j1, j2) if section_action.get(j, "diff") in ("diff", None)
+        ]
+        fresh: list[str] = []
+        for j in block_indices:
+            line = new[j]
+            norm = _norm_clause(line)
+            if not line.strip() or norm in old_norm or norm in planned:
+                continue
+            fresh.append(line)
+            planned.add(norm)
         if not fresh:
             continue
-        inserts.setdefault(last[anchor], []).extend(block)
-        added.extend(line for line in fresh if line.strip())
+        anchor = _anchor_before(j1)
+        if anchor is None:
+            continue
+        inserts.setdefault(anchor, []).append((False, fresh))
+        added.extend(line.strip() for line in fresh)
+
     marker = _contract_marker()
     stale_marker = next(
-        (line.strip() for line in text.splitlines()
-         if _CONTRACT_LINE.match(line) and CONTRACT_MARK not in line),
+        (
+            line.strip()
+            for line in text.splitlines()
+            if _CONTRACT_LINE.match(line) and CONTRACT_MARK not in line
+        ),
         "",
     )
     changes: list[str] = []
     if stale_marker:
-        changes.append(f"contract: rh {__version__} (was {stale_marker.split('—')[0].strip()})")
+        changes.append(
+            f"contract: rh {__version__} (was {stale_marker.split('—')[0].strip()})"
+        )
     changes.extend(added)
+
+    inserts_at: dict[int, list[str]] = {}
+    for pos, chunks in inserts.items():
+        out_lines: list[str] = []
+        for is_section, lines in chunks:
+            if is_section and out_lines and out_lines[-1] != "":
+                out_lines.append("")
+            out_lines.extend(lines)
+            if is_section:
+                out_lines.append("")
+        inserts_at[pos] = out_lines
+
     out: list[str] = []
     placed = False
     skip = -1
@@ -615,7 +709,7 @@ def refresh_clauses(text: str, role: str) -> tuple[str, list[str]]:
         if i == skip:
             continue  # the blank the marker already accounts for
         out.append(line)
-        for extra in inserts.get(i, []):
+        for extra in inserts_at.get(i, []):
             out.append(extra)
         if not placed and line.startswith("# "):
             if i + 1 < len(old) and not old[i + 1].strip():

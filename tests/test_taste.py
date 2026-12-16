@@ -1,4 +1,5 @@
 """`rh taste` — the user's coding taste, a table in the global knowledge DB."""
+
 import json
 
 import pytest
@@ -19,7 +20,10 @@ def store(tmp_path, monkeypatch):
 
 def test_taste_crud(store):
     entry = store.add_taste(
-        "Python", "Prefer pathlib over os.path", why="fewer imports", tags=["style, typing"]
+        "Python",
+        "Prefer pathlib over os.path",
+        why="fewer imports",
+        tags=["style, typing"],
     )["entry"]
     assert entry["topic"] == "python"
     assert entry["tags"] == ["style", "typing"]
@@ -47,15 +51,41 @@ def test_taste_cli_round_trip(store, tmp_path, capsys):
     run(["--root", root, "init"])
     capsys.readouterr()
 
-    assert run(["--root", root, "taste", "add", "Prefer pathlib over os.path",
-                "--topic", "python", "--why", "fewer imports"]) == 0
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "taste",
+                "add",
+                "Prefer pathlib over os.path",
+                "--topic",
+                "python",
+                "--why",
+                "fewer imports",
+            ]
+        )
+        == 0
+    )
     capsys.readouterr()
     assert run(["--root", root, "taste", "--json"]) == 0
     rows = json.loads(capsys.readouterr().out)
     assert rows[0]["rule"] == "Prefer pathlib over os.path"
 
-    assert run(["--root", root, "taste", "edit", str(rows[0]["id"]),
-                "--rule", "Pathlib only"]) == 0
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "taste",
+                "edit",
+                str(rows[0]["id"]),
+                "--rule",
+                "Pathlib only",
+            ]
+        )
+        == 0
+    )
     capsys.readouterr()
     assert run(["--root", root, "taste", "list"]) == 0
     out = capsys.readouterr().out
@@ -72,8 +102,8 @@ def test_taste_usage_errors_are_non_zero(store, tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init"])
     capsys.readouterr()
-    assert run(["--root", root, "taste", "add", "Be terse"]) == 1        # no --topic
-    assert run(["--root", root, "taste", "delete", "99"]) == 1          # unknown id
+    assert run(["--root", root, "taste", "add", "Be terse"]) == 1  # no --topic
+    assert run(["--root", root, "taste", "delete", "99"]) == 1  # unknown id
     assert run(["--root", root, "taste", "edit", "x", "--rule", "y"]) == 2  # not an id
 
 

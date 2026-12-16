@@ -5,6 +5,7 @@ so user data (titles, paths, prompts) is never parsed as markup; inline colour
 stays plain ANSI and is dropped automatically when stdout is not a TTY.
 Use --json on any command for machine-readable output.
 """
+
 from __future__ import annotations
 
 import json
@@ -40,8 +41,14 @@ def colorize(text: str, color: str) -> str:
 
 def _render(renderable, *, width: int | None = None) -> str:
     """Render a rich object to a string so it composes inside f-strings."""
-    console = Console(force_terminal=_TTY, no_color=not _TTY, highlight=False,
-                      emoji=False, markup=False, width=width)
+    console = Console(
+        force_terminal=_TTY,
+        no_color=not _TTY,
+        highlight=False,
+        emoji=False,
+        markup=False,
+        width=width,
+    )
     with console.capture() as cap:
         console.print(renderable)
     return cap.get().rstrip("\n")
@@ -116,8 +123,10 @@ def phase_rail(current: int, *, done: list[bool] | None = None) -> str:
                 rail.append(f"?{label}", style="yellow")
             else:
                 rail.append(label, style="dim")
-    legend = ("0 CONFIG → 1 INTAKE → 2 ENVIRONMENT → 3 LITERATURE → 4 PLAN → "
-              "5 STATE → 6 IMPLEMENT → 7 CRITIQUE → 8 DELIVERABLE → 9 CLOSE")
+    legend = (
+        "0 CONFIG → 1 INTAKE → 2 ENVIRONMENT → 3 LITERATURE → 4 PLAN → "
+        "5 STATE → 6 IMPLEMENT → 7 CRITIQUE → 8 DELIVERABLE → 9 CLOSE"
+    )
     head = Text("FLOW", style="bold")
     # legend stays a plain line: rich would wrap it on narrow terminals
     return f"{_render(head)}\n{_render(rail)}\n{colorize(legend, DIM)}"
@@ -135,6 +144,7 @@ def json_out(obj) -> None:
 
 
 # --- `rh init` wizard ---------------------------------------------------------
+
 
 def init_console() -> Console:
     """A Console for the interactive questionnaire (owned by the caller)."""
@@ -177,26 +187,44 @@ class InitWizard:
         self._frame_lines = 0
 
     def header(self) -> None:
-        self.console.print(Text.assemble(
-            ("keys  ", "bold"),
-            ("enter", "bold cyan"), " keep · ",
-            ("tab", "bold cyan"), " next · ",
-            ("s", "bold cyan"), " skip · ",
-            ("q", "bold cyan"), " finish · ",
-            ("ctrl-c", "bold cyan"), " skip the rest",
-        ), markup=False)
+        self.console.print(
+            Text.assemble(
+                ("keys  ", "bold"),
+                ("enter", "bold cyan"),
+                " keep · ",
+                ("tab", "bold cyan"),
+                " next · ",
+                ("s", "bold cyan"),
+                " skip · ",
+                ("q", "bold cyan"),
+                " finish · ",
+                ("ctrl-c", "bold cyan"),
+                " skip the rest",
+            ),
+            markup=False,
+        )
         self.console.print()
 
     def extra_line(self) -> None:
         """Account for a follow-up prompt printed below the frame (e.g. `other`)."""
         self._frame_lines += 1
 
-    def question(self, *, step: int, total: int, title: str, help_text: str,
-                 options: list[tuple[str, str]] | None, default: str,
-                 answered: int, skipped: int) -> None:
+    def question(
+        self,
+        *,
+        step: int,
+        total: int,
+        title: str,
+        help_text: str,
+        options: list[tuple[str, str]] | None,
+        default: str,
+        answered: int,
+        skipped: int,
+    ) -> None:
         self._erase()
         progress = Text.assemble(
-            ("rh init ", "bold"), (f"{step}/{total}", "bold cyan"),
+            ("rh init ", "bold"),
+            (f"{step}/{total}", "bold cyan"),
             f" · {answered} answered · {skipped} skipped",
         )
         body = Text()
@@ -210,8 +238,13 @@ class InitWizard:
                 if current:
                     body.append("  ← enter", style="dim")
         else:
-            body.append(f"\nenter = keep {default!r}" if default else "\nenter = blank", style="dim")
-        frame = Group(progress, Panel(body, border_style="cyan", box=box.ROUNDED, padding=(0, 1)))
+            body.append(
+                f"\nenter = keep {default!r}" if default else "\nenter = blank",
+                style="dim",
+            )
+        frame = Group(
+            progress, Panel(body, border_style="cyan", box=box.ROUNDED, padding=(0, 1))
+        )
         with self.console.capture() as cap:
             self.console.print(frame)
         self._frame_lines = cap.get().count("\n")

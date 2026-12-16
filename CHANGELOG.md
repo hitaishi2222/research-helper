@@ -4,6 +4,48 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 [Keep a Changelog](https://keepachangelog.com/1.1.0/); this project uses
 [semantic versioning](https://semver.org/).
 
+## [0.3.1] — 2026-12-16
+
+### Added
+
+- **Pre-commit quality gates** (`.pre-commit-config.yaml`, dev extras for
+  `ruff`, `ty` and `pre-commit`): `ruff format`, `ty check`, full `pytest`,
+  `pyflakes` and `uv build` run before every commit; CI runs the same format,
+  type, test, lint and build checks across Python 3.11–3.13. The release and
+  commit checklist lives in `CONTRIBUTING.md`.
+- `rh learn serve`'s database UI was rebuilt with a topic sidebar, kind counts,
+  responsive table, cleaner dialogs/peek modals, live search and error toasts.
+
+### Changed
+
+- `rh tasks` progress counts a parent task as complete only when all of its
+  subtasks are complete or cancelled; marking a parent complete with unfinished
+  subtasks is refused, and legacy inconsistent boards show as unfinished with a
+  warning instead of inflating progress.
+- `rh verify` now accepts a printed decimal token by half-up rounding at its
+  precision (integers stay exact), exempts `(Fig. N)`/table citations and Typst
+  layout tokens, ignores binary file bytes as numeric evidence, checks Typst
+  captions when they carry an evidence line, and tokenizes hyphenated numbers
+  such as `factor-1.5` as positive `1.5`.
+- `rh data add --reattest` keeps the entry's `task`, `sources` and `note` unless
+  explicitly replaced; `rh data drop` retires an entry whose file is already
+  missing on disk.
+- `rh spawn --task` keeps a task's real result/figure deliverable instead of
+  overwriting it with the agent report path; only report-only or empty
+  deliverables are pointed at the new report.
+- `rh agent write --refresh-clauses` recognizes tailored/renamed sections and no
+  longer appends duplicate boilerplate blocks; `rh preflight` closes the phase-8
+  artifact gate once the deliverable is verified; bad CLI option values print the
+  error line naming the flag before help.
+
+### Fixed
+
+- Fixed the `rh data drop` missing-file trap, `rh data add --reattest` metadata
+  loss, `rh spawn --task` deliverable overwrite, phase-8 preflight false alarm,
+  `rh verify` rounding/citation/layout/caption/hyphen bugs, and tailored role
+  clause duplication recorded in the knowledge DB; the resolved entries were
+  removed from `~/.config/rh-cli/knowledge.db`.
+
 ## [0.3.0] — 2026-12-11
 
 ### Added
@@ -906,3 +948,4 @@ with `researchhelper`).
 [0.1.2]: https://github.com/hitaishi2222/research-helper/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hitaishi2222/research-helper/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hitaishi2222/research-helper/releases/tag/v0.1.0
+[0.3.1]: https://github.com/hitaishi2222/research-helper/compare/v0.3.0...v0.3.1

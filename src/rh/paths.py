@@ -2,6 +2,7 @@
 
 Priority: explicit --root, RH_ROOT, cwd walk-up for `.rh/`, cwd.
 """
+
 from __future__ import annotations
 
 import contextlib

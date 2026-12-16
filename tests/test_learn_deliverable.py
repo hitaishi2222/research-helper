@@ -1,4 +1,5 @@
 """`rh learn` (global knowledge DB) and `project.deliverable` (phase 8 kind)."""
+
 import json
 
 import pytest
@@ -11,7 +12,7 @@ def run(argv):
 
 
 def payload(out, opener="{"):
-    return json.loads(out[out.index(opener):])
+    return json.loads(out[out.index(opener) :])
 
 
 @pytest.fixture
@@ -26,15 +27,22 @@ def store(tmp_path, monkeypatch):
 
 def test_entries_topics_search_and_links(store):
     learning = store.add_entry(
-        "learning", "Photonics Lab", "Calibrate first", "Dark frame before sweeps",
+        "learning",
+        "Photonics Lab",
+        "Calibrate first",
+        "Dark frame before sweeps",
         tags=["Laser, optics"],
     )["entry"]
     assert learning["topic"] == "photonics-lab"
     assert learning["tags"] == ["laser", "optics"]
 
     mistake = store.add_entry(
-        "mistake", "photonics-lab", "Swept blind", "Counts drifted",
-        fix="Dark frame first", link_id=learning["id"],
+        "mistake",
+        "photonics-lab",
+        "Swept blind",
+        "Counts drifted",
+        fix="Dark frame first",
+        link_id=learning["id"],
     )["entry"]
     shown = store.show("learning", learning["id"])
     assert [m["id"] for m in shown["links"]["mistakes"]] == [mistake["id"]]
@@ -42,10 +50,16 @@ def test_entries_topics_search_and_links(store):
     assert [l["id"] for l in shown["links"]["learnings"]] == [learning["id"]]
 
     topics = store.topics()
-    assert topics == [{
-        "topic": "photonics-lab", "mistakes": 1, "learnings": 1,
-        "instructions": 0, "map": 0, "open_map": 0,
-    }]
+    assert topics == [
+        {
+            "topic": "photonics-lab",
+            "mistakes": 1,
+            "learnings": 1,
+            "instructions": 0,
+            "map": 0,
+            "open_map": 0,
+        }
+    ]
     hits = store.search("dark frame")
     assert {h["kind"] for h in hits} == {"mistake", "learning"}
     assert store.search("dark", kind="instruction") == []
@@ -55,13 +69,17 @@ def test_duplicate_warns_but_writes(store):
     first = store.add_entry("learning", "optics", "Calibrate first", "one")["entry"]
     again = store.add_entry("LEARNING".lower(), "optics", "calibrate  FIRST", "two")
     assert again["duplicate"] == {
-        "kind": "learning", "id": first["id"], "title": "Calibrate first"
+        "kind": "learning",
+        "id": first["id"],
+        "title": "Calibrate first",
     }
     assert len(store.list_entries("learning")) == 2
 
 
 def test_edit_corrects_and_retire_supersedes(store):
-    entry = store.add_entry("mistake", "optics", "Wrong title", "detail", fix="x")["entry"]
+    entry = store.add_entry("mistake", "optics", "Wrong title", "detail", fix="x")[
+        "entry"
+    ]
     edited = store.edit("mistake", entry["id"], title="Right title", fix="y")["entry"]
     assert edited["title"] == "Right title" and edited["fix"] == "y"
 
@@ -69,10 +87,14 @@ def test_edit_corrects_and_retire_supersedes(store):
     retired = store.retire(
         "mistake", entry["id"], "recorded wrong", superseded_by=f"mistake:{other['id']}"
     )
-    assert retired["state"] == "retired" and retired["superseded_by"] == f"mistake:{other['id']}"
+    assert (
+        retired["state"] == "retired"
+        and retired["superseded_by"] == f"mistake:{other['id']}"
+    )
     assert store.search("Right title") == []  # retired rows never surface
     assert [e["id"] for e in store.list_entries("mistake", include_retired=True)] == [
-        entry["id"], other["id"]
+        entry["id"],
+        other["id"],
     ]
     with pytest.raises(ValueError):
         store.retire("mistake", entry["id"], "again")
@@ -94,7 +116,9 @@ def test_map_open_then_filled(store):
     solved = store.add_variation(m["id"], "temperature stable", "blame electronics")
     assert solved["open"] is False
     assert solved["steps"] == ["log detector temperature"]
-    assert solved["variations"] == [{"when": "temperature stable", "then": "blame electronics"}]
+    assert solved["variations"] == [
+        {"when": "temperature stable", "then": "blame electronics"}
+    ]
     assert store.topics()[0]["open_map"] == 0
 
     edited = store.edit("map", m["id"], problem="Why does gain saturate?")["entry"]
@@ -103,11 +127,41 @@ def test_map_open_then_filled(store):
 
 def test_cli_round_trip(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("RH_LEARN_DB", str(tmp_path / "k.db"))
-    assert run(["learn", "add", "learning", "--topic", "Photonics", "Calibrate first",
-                "-m", "Dark frame first"]) == 0
+    assert (
+        run(
+            [
+                "learn",
+                "add",
+                "learning",
+                "--topic",
+                "Photonics",
+                "Calibrate first",
+                "-m",
+                "Dark frame first",
+            ]
+        )
+        == 0
+    )
     capsys.readouterr()
-    assert run(["learn", "add", "mistake", "--topic", "photonics", "Swept blind",
-                "-m", "drifted", "--fix", "dark frame first", "--learning", "1"]) == 0
+    assert (
+        run(
+            [
+                "learn",
+                "add",
+                "mistake",
+                "--topic",
+                "photonics",
+                "Swept blind",
+                "-m",
+                "drifted",
+                "--fix",
+                "dark frame first",
+                "--learning",
+                "1",
+            ]
+        )
+        == 0
+    )
     capsys.readouterr()
     assert run(["learn", "topics", "--json"]) == 0
     topics = payload(capsys.readouterr().out, "[")
@@ -117,7 +171,10 @@ def test_cli_round_trip(tmp_path, monkeypatch, capsys):
     hits = payload(capsys.readouterr().out, "[")
     assert {h["kind"] for h in hits} == {"mistake", "learning"}
 
-    assert run(["learn", "edit", "mistake", "1", "--title", "Swept without dark frame"]) == 0
+    assert (
+        run(["learn", "edit", "mistake", "1", "--title", "Swept without dark frame"])
+        == 0
+    )
     capsys.readouterr()
     assert run(["learn", "show", "mistake", "1", "--json"]) == 0
     shown = payload(capsys.readouterr().out)
@@ -146,7 +203,9 @@ def test_deliverable_filenames():
         ("letter", "markdown"): "LETTER.md",
     }
     for (kind, fmt), name in cases.items():
-        env = {"project": {"deliverable": kind, "manuscript": fmt, "deliverable_file": ""}}
+        env = {
+            "project": {"deliverable": kind, "manuscript": fmt, "deliverable_file": ""}
+        }
         assert config.deliverable_filename(env) == name, (kind, fmt)
 
 

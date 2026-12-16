@@ -1,0 +1,38 @@
+# Local quality gates mirrored in .github/workflows/ci.yml.
+# Install once:  uv sync --extra dev && uv run pre-commit install
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --extra dev ruff format
+        language: system
+        types: [python]
+
+      - id: ty-check
+        name: ty check
+        entry: uv run --extra dev ty check
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: tests
+        name: tests (pytest)
+        entry: uv run --extra dev pytest -q
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: pyflakes
+        name: pyflakes (CI)
+        entry: uv run --extra dev pyflakes src/rh tests
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: build
+        name: package build (CI)
+        entry: uv build
+        language: system
+        pass_filenames: false
+        always_run: true

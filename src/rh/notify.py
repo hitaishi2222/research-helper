@@ -183,7 +183,11 @@ def send(root: Path, env: dict, rec: dict) -> dict:
     here = detect(backend) or {}
     # A detached agent inherited the Orchestrator's pane env; RH_AGENT marks it
     # as the agent, so the inherited pane id is not mistaken for the caller.
-    if not os.environ.get("RH_AGENT") and here.get("pane") and here.get("pane") == addr.get("pane"):
+    if (
+        not os.environ.get("RH_AGENT")
+        and here.get("pane")
+        and here.get("pane") == addr.get("pane")
+    ):
         return {
             "sent": False,
             "via": "",
@@ -191,7 +195,11 @@ def send(root: Path, env: dict, rec: dict) -> dict:
         }
     template, source = resolve_template(env, backend)
     configured = str((env.get("agents") or {}).get("backend") or "").strip().lower()
-    if source.startswith("backends.") and configured in BACKENDS and backend != configured:
+    if (
+        source.startswith("backends.")
+        and configured in BACKENDS
+        and backend != configured
+    ):
         return {
             "sent": False,
             "via": source,

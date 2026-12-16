@@ -6,7 +6,18 @@ from pathlib import Path
 
 import pytest
 
-from rh import agents, artifacts, checklist, cli, config, notify, paths, spawn, tasks, workflow
+from rh import (
+    agents,
+    artifacts,
+    checklist,
+    cli,
+    config,
+    notify,
+    paths,
+    spawn,
+    tasks,
+    workflow,
+)
 from rh import agentstate
 from rh import __version__
 
@@ -16,7 +27,7 @@ def run(argv):
 
 
 def payload(out, opener):
-    return json.loads(out[out.index(opener):])
+    return json.loads(out[out.index(opener) :])
 
 
 def test_init_and_status(tmp_path, capsys):
@@ -98,7 +109,9 @@ def test_role_files_are_populated_not_blank(tmp_path, capsys):
 def test_status_contract_carries_the_history_cap():
     """The artifact contract is what `rh info STATUS.md` and the agent read."""
     spec = artifacts.ARTIFACTS["STATUS.md"]
-    text = " ".join([spec["purpose"], *spec["sections"], *spec["rules"], spec["template"]])
+    text = " ".join(
+        [spec["purpose"], *spec["sections"], *spec["rules"], spec["template"]]
+    )
     assert "waivers:" in text
     assert "last 10" in text or "last ten" in text
     assert ".rh/logs/" in text
@@ -106,7 +119,7 @@ def test_status_contract_carries_the_history_cap():
 
 def test_orchestrator_role_carries_the_new_status_shape(tmp_path, capsys):
     run(["--root", str(tmp_path), "init", "--non-interactive"])
-    text = agents.read_role(tmp_path, "orchestrator")
+    text = agents.read_role(tmp_path, "orchestrator") or ""
     assert "`waivers:`" in text
     assert "last ten" in text and ".rh/logs/" in text
     assert "waiver is recorded in STATUS.md by rule number" not in text
@@ -123,9 +136,11 @@ def test_checklist_survives_a_non_utf8_status(tmp_path):
     """One odd byte must not take the checklist down (the file is still readable)."""
     run(["--root", str(tmp_path), "init", "--non-interactive"])
     (tmp_path / ".rh" / "tasks.json").write_text(
-        json.dumps({"version": 1, "project_name": "", "current_phase": 6, "tasks": []}))
+        json.dumps({"version": 1, "project_name": "", "current_phase": 6, "tasks": []})
+    )
     paths.artifact_path(tmp_path, "STATUS.md").write_bytes(
-        b"phase: 6 IMPLEMENT | step: S02\nhistory:\n- S02 done \xff\xfe\n")
+        b"phase: 6 IMPLEMENT | step: S02\nhistory:\n- S02 done \xff\xfe\n"
+    )
     by_id = {i["id"]: i for i in checklist.build_checklist(tmp_path)["items"]}
     assert by_id["content-status-history"]["status"] == "ok"
 
@@ -151,7 +166,22 @@ def test_init_refreshes_only_untouched_stub_roles(tmp_path, capsys):
 def test_add_task_and_list(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init"])
-    assert run(["--root", root, "add", "task", "do it", "--id", "S01", "--subtask", "step a"]) == 0
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "add",
+                "task",
+                "do it",
+                "--id",
+                "S01",
+                "--subtask",
+                "step a",
+            ]
+        )
+        == 0
+    )
     capsys.readouterr()
     assert run(["--root", root, "tasks", "set", "S01.1", "working"]) == 0
     capsys.readouterr()
@@ -245,7 +275,8 @@ def test_tasks_subcommands_honour_group_level_root(tmp_path, capsys, monkeypatch
     assert data["phase"] == 4
     # write through the subcommand
     assert run(["tasks", "--root", str(other), "set", "B1", "working"]) == 0
-    assert tasks.TaskStore(other).get("B1")["state"] == "working"
+    bitem = tasks.TaskStore(other).get("B1")
+    assert bitem is not None and bitem["state"] == "working"
     # and the phase setter must not touch the cwd project
     assert run(["tasks", "--root", str(other), "phase", "3"]) == 0
     assert tasks.TaskStore(other).current_phase() == 3
@@ -300,7 +331,7 @@ def test_papers_stay_at_root(tmp_path):
     assert not (root / ".rh" / "papers").exists()
 
 
-def test_workflow_builtin_text_view(tmp_path, capsys):
+def test_workflow_builtin_text_view(tmp_path, capsys, monkeypatch):
     src = (
         "flowchart TD\n"
         '    S01["S01 probe"]:::done\n'
@@ -314,12 +345,8 @@ def test_workflow_builtin_text_view(tmp_path, capsys):
     # external ascii renderer installed
     root = tmp_path
     run(["--root", str(root), "init"])
-    monkey = workflow.ascii_tools
-    workflow.ascii_tools = list
-    try:
-        art, tool = workflow.render_ascii(root, src)
-    finally:
-        workflow.ascii_tools = monkey
+    monkeypatch.setattr(workflow, "ascii_tools", lambda: [])
+    art, tool = workflow.render_ascii(root, src)
     assert art and tool == "built-in"
 
 
@@ -376,7 +403,19 @@ def test_workflow_source_is_drawio_then_mermaid(tmp_path):
 def test_status_shows_one_progress_bar(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init"])
-    run(["--root", root, "add", "task", "build it", "--id", "S01", "--owner", "researcher"])
+    run(
+        [
+            "--root",
+            root,
+            "add",
+            "task",
+            "build it",
+            "--id",
+            "S01",
+            "--owner",
+            "researcher",
+        ]
+    )
     run(["--root", root, "add", "task", "read it", "--id", "S02"])
     capsys.readouterr()
     assert run(["--root", root, "status"]) == 0
@@ -392,11 +431,23 @@ def test_status_shows_one_progress_bar(tmp_path, capsys):
 def test_resume_uses_env_command_model_thinking_and_skills(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init"])
-    assert run(["--root", root, "env", "set",
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "env",
+                "set",
                 'agents.roles.orchestrator={"provider":"pi","model":"glm-5","thinking":"high"}',
                 "agents.skills=research-helper,crw",
-                ("agents.commands.orchestrator=pi --model {model} --thinking {thinking} "
-                 "--skill {skills} --system-prompt-file {agent_file} --prompt-file {prompt_file}")]) == 0
+                (
+                    "agents.commands.orchestrator=pi --model {model} --thinking {thinking} "
+                    "--skill {skills} --system-prompt-file {agent_file} --prompt-file {prompt_file}"
+                ),
+            ]
+        )
+        == 0
+    )
     # also write the role file so {agent_file} resolves to a real path
     run(["--root", root, "agent", "write", "orchestrator"])
     capsys.readouterr()
@@ -422,9 +473,16 @@ def test_resume_uses_env_command_model_thinking_and_skills(tmp_path, capsys):
 def test_resume_notes_when_env_does_not_pass_the_model(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init"])
-    run(["--root", root, "env", "set",
-         'agents.roles.orchestrator={"provider":"pi","model":"glm-5"}',
-         "agents.commands.orchestrator=pi --system-prompt-file {agent_file} --prompt-file {prompt_file}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            'agents.roles.orchestrator={"provider":"pi","model":"glm-5"}',
+            "agents.commands.orchestrator=pi --system-prompt-file {agent_file} --prompt-file {prompt_file}",
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "resume", "--dry-run", "--json"]) == 0
     data = payload(capsys.readouterr().out, "{")
@@ -434,10 +492,15 @@ def test_resume_notes_when_env_does_not_pass_the_model(tmp_path, capsys):
 
 def test_skill_note_is_suppressed_for_the_orchestrator():
     """The orchestrator must see every skill, so a missing {skills} is not a warning."""
-    env = config.deep_merge(config.DEFAULT_ENV, {"agents": {
-        "commands": {"default": "acme --model {model} {prompt}"},
-        "skills": ["research-helper"],
-    }})
+    env = config.deep_merge(
+        config.DEFAULT_ENV,
+        {
+            "agents": {
+                "commands": {"default": "acme --model {model} {prompt}"},
+                "skills": ["research-helper"],
+            }
+        },
+    )
     root = Path("/tmp/x")
     worker = spawn.launch_plan(root, env, "researcher", "hi", root / "p.md")
     chair = spawn.launch_plan(root, env, "orchestrator", "hi", root / "p.md")
@@ -447,10 +510,15 @@ def test_skill_note_is_suppressed_for_the_orchestrator():
 
 def test_pi_skill_discovery_suppresses_the_skill_flag_note():
     """Pi discovers ~/.agents/skills itself, so the shipped default needs no --skill."""
-    env = config.deep_merge(config.DEFAULT_ENV, {"agents": {
-        "commands": {"default": "pi --model {model} {prompt}"},
-        "skills": ["research-helper"],
-    }})
+    env = config.deep_merge(
+        config.DEFAULT_ENV,
+        {
+            "agents": {
+                "commands": {"default": "pi --model {model} {prompt}"},
+                "skills": ["research-helper"],
+            }
+        },
+    )
     root = Path("/tmp/x")
     plan = spawn.launch_plan(root, env, "researcher", "hi", root / "p.md")
     assert not any("not restricted at the CLI" in n for n in plan["notes"])
@@ -460,12 +528,38 @@ def test_pi_skill_discovery_suppresses_the_skill_flag_note():
 def test_spawn_uses_role_command_and_role_tasks(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init"])
-    run(["--root", root, "add", "task", "kernel", "--id", "S01", "--owner", "researcher",
-         "--deliverable", "results/S01.csv", "--verify", "pytest -q"])
-    run(["--root", root, "env", "set", "agents.roles.researcher.model=gpt-5",
-         "agents.commands.researcher=pi --model {model} {prompt}"])
+    run(
+        [
+            "--root",
+            root,
+            "add",
+            "task",
+            "kernel",
+            "--id",
+            "S01",
+            "--owner",
+            "researcher",
+            "--deliverable",
+            "results/S01.csv",
+            "--verify",
+            "pytest -q",
+        ]
+    )
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.roles.researcher.model=gpt-5",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+        ]
+    )
     capsys.readouterr()
-    assert run(["--root", root, "spawn", "researcher", "do S01", "--dry-run", "--json"]) == 0
+    assert (
+        run(["--root", root, "spawn", "researcher", "do S01", "--dry-run", "--json"])
+        == 0
+    )
     data = payload(capsys.readouterr().out, "{")
     assert data["role"] == "researcher"
     assert data["argv"][0] == "pi" and "gpt-5" in data["argv"]
@@ -492,9 +586,16 @@ def test_spawn_uses_role_command_and_role_tasks(tmp_path, capsys):
 def test_spawn_writes_the_brief_and_the_one_line_launch(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set",
-         "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+        ]
+    )
     capsys.readouterr()
     instruction = "first paragraph\nsecond paragraph, much longer than a pane line"
     assert run(["--root", root, "spawn", "researcher", instruction]) == 0
@@ -514,9 +615,17 @@ def test_spawn_writes_the_brief_and_the_one_line_launch(tmp_path, capsys):
 def test_agent_names_are_mechanically_unique(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "project.name=Fiber Noise",
-         "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "project.name=Fiber Noise",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+        ]
+    )
     capsys.readouterr()
     names = []
     for _ in range(2):
@@ -525,14 +634,17 @@ def test_agent_names_are_mechanically_unique(tmp_path, capsys):
     assert names == ["rh-fiber-noise-RES-1", "rh-fiber-noise-RES-2"]
     # briefs never overwrite each other
     assert len(list((tmp_path / ".rh" / "briefs").glob("*.md"))) == 2
-    assert run(["--root", root, "spawn", "researcher", "go", "--force",
-                "--name", "pilot"]) == 0
+    assert (
+        run(["--root", root, "spawn", "researcher", "go", "--force", "--name", "pilot"])
+        == 0
+    )
     assert (tmp_path / ".rh" / "agents" / "rh-fiber-noise-RES-pilot.json").exists()
 
 
 def test_agent_names_continue_from_legacy_names(tmp_path):
     """A project that already ran fourteen researchers starts at RES-15."""
     from rh import agentstate
+
     (tmp_path / ".rh" / "agents").mkdir(parents=True)
     for n in [""] + [str(i) for i in range(2, 15)]:
         name = "rh-optics-researcher" + (f"-{n}" if n else "")
@@ -546,6 +658,7 @@ def test_agent_names_continue_from_legacy_names(tmp_path):
 def test_agent_names_continue_from_short_0_2_6_names(tmp_path):
     """The short RES-3 files 0.2.6 wrote still advance the number, now prefixed."""
     from rh import agentstate
+
     (tmp_path / ".rh" / "agents").mkdir(parents=True)
     for n in (1, 2, 3):
         (tmp_path / ".rh" / "agents" / f"RES-{n}.json").write_text("{}")
@@ -553,7 +666,9 @@ def test_agent_names_continue_from_short_0_2_6_names(tmp_path):
     assert agentstate.derive_name(tmp_path, env, "researcher") == "rh-optics-RES-4"
     # the project prefix is what keeps two projects out of one pane namespace
     env2 = {"project": {"name": "Fiber Noise"}, "agents": {}}
-    assert agentstate.derive_name(tmp_path, env2, "researcher") == "rh-fiber-noise-RES-4"
+    assert (
+        agentstate.derive_name(tmp_path, env2, "researcher") == "rh-fiber-noise-RES-4"
+    )
 
 
 def test_spawn_unknown_role_and_missing_command(tmp_path, capsys):
@@ -570,9 +685,14 @@ def test_spawn_unknown_role_and_missing_command(tmp_path, capsys):
 def test_custom_role_command_is_settable(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init"])
-    assert run(["--root", root, "env", "set", "agents.commands.coder=pi --model {model}"]) == 0
+    assert (
+        run(["--root", root, "env", "set", "agents.commands.coder=pi --model {model}"])
+        == 0
+    )
     capsys.readouterr()
-    assert run(["--root", root, "spawn", "coder", "write it", "--dry-run", "--json"]) == 0
+    assert (
+        run(["--root", root, "spawn", "coder", "write it", "--dry-run", "--json"]) == 0
+    )
     data = payload(capsys.readouterr().out, "{")
     assert data["argv"][0] == "pi"
     assert data["source"] == "agents.commands.coder"
@@ -599,21 +719,35 @@ def test_info_lists_and_describes_artifacts(tmp_path, capsys):
 
 
 def test_launch_plan_template_engine():
-    env = config.deep_merge(config.DEFAULT_ENV, {"agents": {
-        "commands": {"default": "pi --model {model} --thinking {thinking} {prompt}"},
-        "skills": ["research-helper"],
-    }})
+    env = config.deep_merge(
+        config.DEFAULT_ENV,
+        {
+            "agents": {
+                "commands": {
+                    "default": "pi --model {model} --thinking {thinking} {prompt}"
+                },
+                "skills": ["research-helper"],
+            }
+        },
+    )
     root = Path("/tmp/x")
     plan = spawn.launch_plan(root, env, "writer", "hi", root / "p.md")
     # an unset model/thinking drops the flag instead of passing an empty value
     assert plan["argv"] == ["pi", "hi"]
     assert any("model is empty" in n for n in plan["notes"])
 
-    env["agents"]["roles"]["writer"] = {"provider": "pi", "model": "glm-4", "thinking": "low"}
+    env["agents"]["roles"]["writer"] = {
+        "provider": "pi",
+        "model": "glm-4",
+        "thinking": "low",
+    }
     plan = spawn.launch_plan(root, env, "writer", "hi", root / "p.md")
     assert plan["argv"] == ["pi", "--model", "glm-4", "--thinking", "low", "hi"]
     # shell variables in a template survive (only {placeholders} are substituted)
-    assert spawn.substitute("cd ${HOME} && pi {prompt}", {"prompt": "x"}) == "cd ${HOME} && pi x"
+    assert (
+        spawn.substitute("cd ${HOME} && pi {prompt}", {"prompt": "x"})
+        == "cd ${HOME} && pi x"
+    )
 
 
 def test_skill_install(tmp_path):
@@ -623,13 +757,17 @@ def test_skill_install(tmp_path):
     assert skill.exists()
     assert "research-helper" in skill.read_text(encoding="utf-8")[:2000]
 
+
 def test_spawn_terminal_detects_shell_and_split(tmp_path, capsys, monkeypatch):
     root = str(tmp_path)
     run(["--root", root, "init"])
     monkeypatch.setenv("SHELL", "/usr/bin/fish")
     run(["--root", root, "env", "set", "agents.split=vertical"])
     capsys.readouterr()
-    assert run(["--root", root, "spawn", "terminal", "echo hi", "--dry-run", "--json"]) == 0
+    assert (
+        run(["--root", root, "spawn", "terminal", "echo hi", "--dry-run", "--json"])
+        == 0
+    )
     data = payload(capsys.readouterr().out, "{")
     assert data["terminal"] is True
     assert data["shell"] == "fish"
@@ -653,7 +791,15 @@ def test_spawn_terminal_and_missing_split_note(tmp_path, capsys, monkeypatch):
 def test_agents_write_list_and_spawn_uses_role_file(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init"])
-    run(["--root", root, "env", "set", "agents.commands.researcher=pi --model {model} {prompt}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "agent", "write"]) == 0
     capsys.readouterr()
@@ -661,7 +807,10 @@ def test_agents_write_list_and_spawn_uses_role_file(tmp_path, capsys):
     assert run(["--root", root, "agent", "info", "researcher"]) == 0
     assert "RESEARCHER agent" in capsys.readouterr().out
     capsys.readouterr()
-    assert run(["--root", root, "spawn", "researcher", "do S01", "--dry-run", "--json"]) == 0
+    assert (
+        run(["--root", root, "spawn", "researcher", "do S01", "--dry-run", "--json"])
+        == 0
+    )
     data = payload(capsys.readouterr().out, "{")
     assert "Role file (.rh/agents/<role>.md)" in data["prompt"]
     assert "Owns:" in data["prompt"] and "# RESEARCHER agent" in data["prompt"]
@@ -671,8 +820,15 @@ def test_agents_write_list_and_spawn_uses_role_file(tmp_path, capsys):
 def test_agent_list_includes_configured_roles(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set",
-         "agents.commands.coder=pi --model {model} {prompt}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.commands.coder=pi --model {model} {prompt}",
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "agent", "list"]) == 0
     out = capsys.readouterr().out
@@ -719,8 +875,18 @@ def test_checklist_reports_live_items(tmp_path, capsys):
     capsys.readouterr()
     data = checklist.build_checklist(tmp_path)
     ids = {i["id"] for i in data["items"]}
-    assert {"setup-config", "phase-0", "rule-9", "rule-10", "rule-11", "rule-12",
-            "rule-13", "rule-14", "plan-approved", "critique-veto"} <= ids
+    assert {
+        "setup-config",
+        "phase-0",
+        "rule-9",
+        "rule-10",
+        "rule-11",
+        "rule-12",
+        "rule-13",
+        "rule-14",
+        "plan-approved",
+        "critique-veto",
+    } <= ids
     assert data["phase_name"] == "0 CONFIG"
     assert data["pending"] >= 1
     assert "STATUS.md" in (tmp_path / ".rh" / "CHECKLIST.md").read_text()
@@ -730,8 +896,17 @@ def test_doctor_reports_shell_and_templates(tmp_path, capsys):
     # `sh` exists on every CI runner; fish/pi do not
     root = str(tmp_path)
     run(["--root", root, "init"])
-    run(["--root", root, "env", "set", "agents.shell=sh", "agents.split=vertical",
-         "agents.commands.researcher=sh --model {model} --system-prompt-file {agent_file} --prompt-file {prompt_file}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.shell=sh",
+            "agents.split=vertical",
+            "agents.commands.researcher=sh --model {model} --system-prompt-file {agent_file} --prompt-file {prompt_file}",
+        ]
+    )
     run(["--root", root, "agent", "write", "researcher"])
     capsys.readouterr()
     assert run(["--root", root, "doctor", "--json"]) == 0
@@ -748,9 +923,17 @@ def test_doctor_warns_about_a_bare_pi_skill_name(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "agents.cli=pi",
-         "agents.commands.researcher=pi --model {model} --skill {skills} "
-         "--append-system-prompt {agent_file} {prompt}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.cli=pi",
+            "agents.commands.researcher=pi --model {model} --skill {skills} "
+            "--append-system-prompt {agent_file} {prompt}",
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "doctor", "--json"]) == 0
     ids = {c["id"]: c for c in payload(capsys.readouterr().out, "{")["checks"]}
@@ -762,15 +945,26 @@ def test_doctor_warns_about_a_bare_pi_skill_name(tmp_path, capsys, monkeypatch):
 def test_doctor_warns_when_a_role_lacks_the_completion_clause(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "agents.shell=sh", "agents.split=vertical",
-         "agents.commands.researcher=sh --model {model} --system-prompt-file {agent_file} --prompt-file {prompt_file}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.shell=sh",
+            "agents.split=vertical",
+            "agents.commands.researcher=sh --model {model} --system-prompt-file {agent_file} --prompt-file {prompt_file}",
+        ]
+    )
     role = tmp_path / ".rh" / "agents" / "researcher.md"
     role.write_text("# RESEARCHER agent\n\nRole: ours.\n")
     capsys.readouterr()
     # advisory only: reports it, still exits 0
     assert run(["--root", root, "doctor", "--json"]) == 0
     ids = {c["id"]: c for c in payload(capsys.readouterr().out, "{")["checks"]}
-    assert ids["role-completion"]["warn"] is True and ids["role-completion"]["ok"] is True
+    assert (
+        ids["role-completion"]["warn"] is True and ids["role-completion"]["ok"] is True
+    )
     assert "researcher" in ids["role-completion"]["detail"]
     assert run(["--root", root, "doctor"]) == 0
     assert "[⚠]" in capsys.readouterr().out
@@ -797,27 +991,64 @@ def test_env_set_warns_when_agent_file_missing(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init"])
     capsys.readouterr()
-    assert run(["--root", root, "env", "set", "agents.commands.researcher=pi --model {model} {prompt}"]) == 0
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "env",
+                "set",
+                "agents.commands.researcher=pi --model {model} {prompt}",
+            ]
+        )
+        == 0
+    )
     assert "missing {agent_file}" in capsys.readouterr().out
 
 
 def test_skills_list_expansion(tmp_path):
     from rh import config, spawn
-    env = config.deep_merge(config.DEFAULT_ENV, {"agents": {
-        "commands": {"default": "pi --skill {skills:list} --prompt-file {prompt_file}"},
-        "skills": ["a", "b"]}})
+
+    env = config.deep_merge(
+        config.DEFAULT_ENV,
+        {
+            "agents": {
+                "commands": {
+                    "default": "pi --skill {skills:list} --prompt-file {prompt_file}"
+                },
+                "skills": ["a", "b"],
+            }
+        },
+    )
     plan = spawn.launch_plan(tmp_path, env, "writer", "hi", tmp_path / "p.md")
-    assert plan["argv"] == ["pi", "--skill", "a", "b", "--prompt-file", str(tmp_path / "p.md")]
+    assert plan["argv"] == [
+        "pi",
+        "--skill",
+        "a",
+        "b",
+        "--prompt-file",
+        str(tmp_path / "p.md"),
+    ]
 
 
 def test_agent_file_contents_placeholder(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init"])
     run(["--root", root, "agent", "write", "researcher"])
-    run(["--root", root, "env", "set",
-         "agents.commands.researcher=pi --system {agent_file_contents} --prompt-file {prompt_file}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.commands.researcher=pi --system {agent_file_contents} --prompt-file {prompt_file}",
+        ]
+    )
     capsys.readouterr()
-    assert run(["--root", root, "spawn", "researcher", "do S01", "--dry-run", "--json"]) == 0
+    assert (
+        run(["--root", root, "spawn", "researcher", "do S01", "--dry-run", "--json"])
+        == 0
+    )
     data = payload(capsys.readouterr().out, "{")
     assert "# RESEARCHER agent" in " ".join(data["argv"])
 
@@ -828,7 +1059,12 @@ def test_checklist_v2_content_items(tmp_path, capsys):
     capsys.readouterr()
     data = checklist.build_checklist(tmp_path)
     ids = {i["id"] for i in data["items"]}
-    assert {"content-status-header", "content-plan-verify", "content-lit-doi", "content-one-layout"} <= ids
+    assert {
+        "content-status-header",
+        "content-plan-verify",
+        "content-lit-doi",
+        "content-one-layout",
+    } <= ids
 
 
 def test_gate_problems_are_visible_in_tasks(tmp_path, capsys):
@@ -876,14 +1112,21 @@ def test_status_header_parser_tolerates_emphasis():
     from rh import statusmd
 
     assert statusmd.parse_header(_status_header(6))["phase"] == 6
-    assert statusmd.parse_header(
-        "phase: **4 PLAN** | step: **S02** | updated: **2026-01-01**"
-    )["phase"] == 4
+    assert (
+        statusmd.parse_header(
+            "phase: **4 PLAN** | step: **S02** | updated: **2026-01-01**"
+        )["phase"]
+        == 4
+    )
     missing = statusmd.parse_header("# Status\nnothing here\n")
     assert missing == {"phase": None, "step": None, "updated": None}
-    assert statusmd.waivers(_status_header(5, waivers="- rule 9: stale by agreement\n")) == {9}
+    assert statusmd.waivers(
+        _status_header(5, waivers="- rule 9: stale by agreement\n")
+    ) == {9}
     # a rule number in history is a sentence, not a waiver
-    assert statusmd.waivers("waivers:\n- none\nhistory:\n- rule 11 mentioned\n") == set()
+    assert (
+        statusmd.waivers("waivers:\n- none\nhistory:\n- rule 11 mentioned\n") == set()
+    )
 
 
 def test_preflight_names_the_source_that_lies(tmp_path, capsys):
@@ -912,16 +1155,33 @@ def test_preflight_missing_deliverable_fails_and_writes_nothing(tmp_path, capsys
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     _all_artifacts(tmp_path, 5)
-    run(["--root", root, "add", "task", "kernel", "--id", "S01", "--phase", "5",
-         "--deliverable", "results/S01.csv"])
+    run(
+        [
+            "--root",
+            root,
+            "add",
+            "task",
+            "kernel",
+            "--id",
+            "S01",
+            "--phase",
+            "5",
+            "--deliverable",
+            "results/S01.csv",
+        ]
+    )
     run(["--root", root, "tasks", "set", "S01", "complete"])
-    before = {p: p.stat().st_mtime_ns for p in (tmp_path / ".rh").rglob("*") if p.is_file()}
+    before = {
+        p: p.stat().st_mtime_ns for p in (tmp_path / ".rh").rglob("*") if p.is_file()
+    }
     capsys.readouterr()
     assert run(["--root", root, "preflight", "--json"]) == 1
     data = payload(capsys.readouterr().out, "{")
     missing = next(f for f in data["findings"] if f["id"] == "deliverable-missing:S01")
     assert missing["rule"] == 7 and missing["source"] == "artifacts"
-    after = {p: p.stat().st_mtime_ns for p in (tmp_path / ".rh").rglob("*") if p.is_file()}
+    after = {
+        p: p.stat().st_mtime_ns for p in (tmp_path / ".rh").rglob("*") if p.is_file()
+    }
     assert before == after  # preflight never writes
     (tmp_path / "results").mkdir(exist_ok=True)
     (tmp_path / "results" / "S01.csv").write_text("x\n")
@@ -938,15 +1198,20 @@ def test_preflight_working_without_an_agent_is_advisory(tmp_path, capsys):
     capsys.readouterr()
     assert run(["--root", root, "preflight", "--json"]) == 0
     data = payload(capsys.readouterr().out, "{")
-    advisory = next(f for f in data["findings"] if f["id"] == "working-without-agent:S01")
+    advisory = next(
+        f for f in data["findings"] if f["id"] == "working-without-agent:S01"
+    )
     assert advisory["severity"] == "advisory" and advisory["rule"] == 13
     # a rule-11 waiver shows up as waived, and does not fail the run
     (tmp_path / ".rh" / "STATUS.md").write_text(
-        _status_header(5, waivers="- rule 13: pane closed by the user\n"))
+        _status_header(5, waivers="- rule 13: pane closed by the user\n")
+    )
     capsys.readouterr()
     assert run(["--root", root, "preflight", "--json"]) == 0
     data = payload(capsys.readouterr().out, "{")
-    finding = next(f for f in data["findings"] if f["id"] == "working-without-agent:S01")
+    finding = next(
+        f for f in data["findings"] if f["id"] == "working-without-agent:S01"
+    )
     assert finding["waived"] is True and data["ok"] is True
 
 
@@ -971,8 +1236,20 @@ def _register_result(root: Path, result: str = "results/S01.csv") -> None:
     """Register a fixture result so `rh verify` sees provenance, not just a file."""
     (root / "src").mkdir(exist_ok=True)
     (root / "src" / "make_fixture.py").write_text("print('fixture')\n")
-    assert run(["--root", str(root), "data", "add", result,
-                "--script", "src/make_fixture.py"]) == 0
+    assert (
+        run(
+            [
+                "--root",
+                str(root),
+                "data",
+                "add",
+                result,
+                "--script",
+                "src/make_fixture.py",
+            ]
+        )
+        == 0
+    )
 
 
 def test_verify_pairs_claims_with_their_cited_files(tmp_path, capsys):
@@ -980,7 +1257,9 @@ def test_verify_pairs_claims_with_their_cited_files(tmp_path, capsys):
     run(["--root", root, "init", "--non-interactive"])
     (tmp_path / "results" / "S01.csv").write_text("power,gain\n12,0.420\n")
     _register_result(tmp_path)
-    _manuscript(tmp_path, """# Title
+    _manuscript(
+        tmp_path,
+        """# Title
 
 ## Results
 
@@ -989,7 +1268,8 @@ evidence: results/S01.csv
 
 As Smith reports [2020], the trend holds.
 evidence: results/S01.csv
-""")
+""",
+    )
     capsys.readouterr()
     # 1.20-style formatting differences are the same value (0.420 in the CSV)
     assert run(["--root", root, "verify", "--strict", "--json"]) == 0
@@ -1004,14 +1284,17 @@ def test_verify_flags_an_unmatched_number_and_a_missing_file(tmp_path, capsys):
     _register_result(tmp_path)
     # 0.99 lives only in an uncited file: the cite is what the check reads
     (tmp_path / "results" / "other.csv").write_text("gain\n0.99\n")
-    _manuscript(tmp_path, """## Results
+    _manuscript(
+        tmp_path,
+        """## Results
 
 The gain was 0.99 and 0.42.
 evidence: results/S01.csv
 
 A second claim.
 evidence: results/MISSING.csv
-""")
+""",
+    )
     before = (tmp_path / ".rh" / "MANUSCRIPT.md").read_text()
     capsys.readouterr()
     assert run(["--root", root, "verify", "--json"]) == 1
@@ -1060,9 +1343,16 @@ def _env_with_inputs(inputs: list[dict], environment: list[dict] | None = None) 
 
 def test_project_inputs_require_a_state_and_a_source():
     ok = _env_with_inputs(
-        [{"name": "power", "value": "12 mW", "state": "confirmed",
-          "who": "the user", "when": "2026-01-01"},
-         {"name": "responsivity", "value": "0.4 A/W", "state": "assumed"}],
+        [
+            {
+                "name": "power",
+                "value": "12 mW",
+                "state": "confirmed",
+                "who": "the user",
+                "when": "2026-01-01",
+            },
+            {"name": "responsivity", "value": "0.4 A/W", "state": "assumed"},
+        ],
         environment=[{"name": "numpy", "version": "2.3"}],
     )
     assert config.validate(ok) == []
@@ -1070,10 +1360,15 @@ def test_project_inputs_require_a_state_and_a_source():
     assert config.assumed_inputs(ok) == [ok["project"]["inputs"][1]]
 
     no_source = _env_with_inputs(
-        [{"name": "power", "value": "12 mW", "state": "confirmed"}])
+        [{"name": "power", "value": "12 mW", "state": "confirmed"}]
+    )
     assert any("without who/when" in p for p in config.validate(no_source))
-    bad_state = _env_with_inputs([{"name": "power", "value": "12 mW", "state": "maybe"}])
-    assert any("state must be confirmed or assumed" in p for p in config.validate(bad_state))
+    bad_state = _env_with_inputs(
+        [{"name": "power", "value": "12 mW", "state": "maybe"}]
+    )
+    assert any(
+        "state must be confirmed or assumed" in p for p in config.validate(bad_state)
+    )
     no_value = _env_with_inputs([{"name": "power", "state": "assumed"}])
     assert any("has no value" in p for p in config.validate(no_value))
 
@@ -1081,10 +1376,17 @@ def test_project_inputs_require_a_state_and_a_source():
 def test_env_show_marks_assumed_inputs(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set",
-         'project.inputs=[{"name":"laser power","value":"12 mW","state":"assumed"},'
-         '{"name":"responsivity","value":"0.4 A/W","state":"assumed"},'
-         '{"name":"gain","value":"0.42","state":"confirmed","who":"the user","when":"2026-01-01"}]'])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            'project.inputs=[{"name":"laser power","value":"12 mW","state":"assumed"},'
+            '{"name":"responsivity","value":"0.4 A/W","state":"assumed"},'
+            '{"name":"gain","value":"0.42","state":"confirmed","who":"the user","when":"2026-01-01"}]',
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "env", "show"]) == 0
     out = capsys.readouterr().out
@@ -1099,15 +1401,24 @@ def test_env_show_marks_assumed_inputs(tmp_path, capsys):
 def test_assumed_inputs_warn_until_waived(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set",
-         'project.inputs=[{"name":"laser power","value":"12 mW","state":"assumed"}]'])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            'project.inputs=[{"name":"laser power","value":"12 mW","state":"assumed"}]',
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "status"]) == 0
     assert "assumed input" in capsys.readouterr().out
     assert run(["--root", root, "tasks", "phase"]) == 0
     assert "assumed input" in capsys.readouterr().out
     # a rule-16 waiver silences the warning and leaves the entry assumed
-    (tmp_path / ".rh" / "STATUS.md").write_text(_status_header(5, waivers="- rule 16: datasheet value\n"))
+    (tmp_path / ".rh" / "STATUS.md").write_text(
+        _status_header(5, waivers="- rule 16: datasheet value\n")
+    )
     capsys.readouterr()
     assert run(["--root", root, "status"]) == 0
     assert "assumed input" not in capsys.readouterr().out
@@ -1144,6 +1455,8 @@ def test_top_level_phase_command_is_removed(tmp_path, capsys):
     capsys.readouterr()
     assert run(["--root", root, "phase", "5"]) == 2
     assert tasks.TaskStore(tmp_path).current_phase() == 0
+
+
 def test_handoff_is_authored_not_generated(tmp_path, capsys):
     """init leaves it empty; `rh handoff` shows it and never packs STATUS/PLAN."""
     root = str(tmp_path)
@@ -1163,8 +1476,16 @@ def test_handoff_is_authored_not_generated(tmp_path, capsys):
 def test_resume_reads_handoff_only_when_written(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "agents.cli=sh",
-         'agents.roles.orchestrator={"provider":"x","model":"m"}'])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.cli=sh",
+            'agents.roles.orchestrator={"provider":"x","model":"m"}',
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "resume", "--dry-run", "--json"]) == 0
     assert "rh handoff --clear" not in payload(capsys.readouterr().out, "{")["prompt"]
@@ -1172,17 +1493,31 @@ def test_resume_reads_handoff_only_when_written(tmp_path, capsys):
     capsys.readouterr()
     assert run(["--root", root, "resume", "--dry-run", "--json"]) == 0
     prompt = payload(capsys.readouterr().out, "{")["prompt"]
-    assert "rh handoff --clear" in prompt and "instructions the last session left" in prompt
+    assert (
+        "rh handoff --clear" in prompt
+        and "instructions the last session left" in prompt
+    )
 
 
 def test_spawn_pane_name_is_the_agent_name(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "project.name=Optics Lab",
-         "agents.commands.researcher=pi --model {model} --system-prompt-file {agent_file} {prompt}",
-         "agents.spawn=tmux new-window -n {agent_name} -c {root} {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "project.name=Optics Lab",
+            "agents.commands.researcher=pi --model {model} --system-prompt-file {agent_file} {prompt}",
+            "agents.spawn=tmux new-window -n {agent_name} -c {root} {command}",
+        ]
+    )
     capsys.readouterr()
-    assert run(["--root", root, "spawn", "researcher", "do S01", "--dry-run", "--json"]) == 0
+    assert (
+        run(["--root", root, "spawn", "researcher", "do S01", "--dry-run", "--json"])
+        == 0
+    )
     data = payload(capsys.readouterr().out, "{")
     assert data["command"].startswith("tmux new-window -n rh-optics-lab-RES-1 ")
     assert "rh-optics-lab-RES-1" in data["prompt"]
@@ -1191,11 +1526,21 @@ def test_spawn_pane_name_is_the_agent_name(tmp_path, capsys):
 def test_spawn_resolves_the_backend_template(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "project.name=Fiber Noise",
-         "agents.backend=tmux",
-         "agents.commands.researcher=pi --model {model} {prompt}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "project.name=Fiber Noise",
+            "agents.backend=tmux",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+        ]
+    )
     capsys.readouterr()
-    assert run(["--root", root, "spawn", "researcher", "go", "--dry-run", "--json"]) == 0
+    assert (
+        run(["--root", root, "spawn", "researcher", "go", "--dry-run", "--json"]) == 0
+    )
     data = payload(capsys.readouterr().out, "{")
     assert data["mode"] == "pane"
     assert data["command"].startswith("tmux new-window -n rh-fiber-noise-RES-1 ")
@@ -1205,11 +1550,21 @@ def test_spawn_resolves_the_backend_template(tmp_path, capsys):
 def test_agents_spawn_wins_over_the_backend_template(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "agents.backend=tmux",
-         "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=my-pane {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.backend=tmux",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=my-pane {command}",
+        ]
+    )
     capsys.readouterr()
-    assert run(["--root", root, "spawn", "researcher", "go", "--dry-run", "--json"]) == 0
+    assert (
+        run(["--root", root, "spawn", "researcher", "go", "--dry-run", "--json"]) == 0
+    )
     data = payload(capsys.readouterr().out, "{")
     assert data["command"].startswith("my-pane ")
     assert data["spawn_source"] == "agents.spawn"
@@ -1218,24 +1573,45 @@ def test_agents_spawn_wins_over_the_backend_template(tmp_path, capsys):
 def test_spawn_without_a_backend_is_a_background_process(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "agents.backend=none",
-         "agents.commands.researcher=pi --model {model} {prompt}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.backend=none",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+        ]
+    )
     capsys.readouterr()
-    assert run(["--root", root, "spawn", "researcher", "go", "--dry-run", "--json"]) == 0
+    assert (
+        run(["--root", root, "spawn", "researcher", "go", "--dry-run", "--json"]) == 0
+    )
     data = payload(capsys.readouterr().out, "{")
     assert data["mode"] == "background"
     assert data["log"].endswith(".log") and "/.rh/logs/" in data["log"]
-    assert not (tmp_path / ".rh" / "logs" / "spawns.jsonl").exists()  # dry run records nothing
+    assert not (
+        tmp_path / ".rh" / "logs" / "spawns.jsonl"
+    ).exists()  # dry run records nothing
 
 
 def test_unknown_pane_placeholder_is_reported(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set",
-         "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=tmux new-window {nope} {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=tmux new-window {nope} {command}",
+        ]
+    )
     capsys.readouterr()
-    assert run(["--root", root, "spawn", "researcher", "go", "--dry-run", "--json"]) == 0
+    assert (
+        run(["--root", root, "spawn", "researcher", "go", "--dry-run", "--json"]) == 0
+    )
     data = payload(capsys.readouterr().out, "{")
     assert any("{nope}" in n for n in data["notes"])
 
@@ -1250,15 +1626,28 @@ def test_checklist_asks_for_the_purpose(tmp_path):
 def test_agent_status_reports_state_and_legacy_rows(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "project.name=Optics Lab",
-         "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "project.name=Optics Lab",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+        ]
+    )
     assert run(["--root", root, "spawn", "researcher", "go"]) == 0
-    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())[
+        "name"
+    ]
     # a pre-change spawn record has no name: history, not an open agent
     f = tmp_path / ".rh" / "logs" / "spawns.jsonl"
-    f.write_text(f.read_text() + json.dumps(
-        {"role": "writer", "pid": None, "mode": "pane", "ts": "t"}) + "\n")
+    f.write_text(
+        f.read_text()
+        + json.dumps({"role": "writer", "pid": None, "mode": "pane", "ts": "t"})
+        + "\n"
+    )
     capsys.readouterr()
     assert run(["--root", root, "agent", "status", "--json"]) == 0
     rows = payload(capsys.readouterr().out, "[")
@@ -1274,35 +1663,59 @@ def test_agent_status_reports_state_and_legacy_rows(tmp_path, capsys):
 def test_agent_done_refuses_without_a_report(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "project.name=Optics Lab",
-         "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "project.name=Optics Lab",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+        ]
+    )
     run(["--root", root, "spawn", "researcher", "go"])
-    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())[
+        "name"
+    ]
     capsys.readouterr()
     # no report file: refuses and leaves the agent open
     assert run(["--root", root, "agent", "done", name]) == 1
     err = capsys.readouterr().err
     assert ".rh/reports/" in err and "closed" in err
-    assert agentstate.load(tmp_path, name)["state"] == "open"
+    rec = agentstate.load(tmp_path, name)
+    assert rec is not None and rec["state"] == "open"
     # empty report is not an answer either
     (tmp_path / ".rh" / "reports" / f"{name}.md").write_text("")
     assert run(["--root", root, "agent", "done", name]) == 1
-    assert agentstate.load(tmp_path, name)["state"] == "open"
+    rec = agentstate.load(tmp_path, name)
+    assert rec is not None and rec["state"] == "open"
 
 
 def test_agent_done_records_the_report(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "project.name=Optics Lab",
-         "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "project.name=Optics Lab",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+        ]
+    )
     run(["--root", root, "spawn", "researcher", "go"])
-    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())[
+        "name"
+    ]
     report = tmp_path / ".rh" / "reports" / f"{name}.md"
     report.write_text("# Report\n- S01 done, evidence: results/S01.csv = 0.42\n")
     capsys.readouterr()
-    assert run(["--root", root, "agent", "done", name, "--outcome", "ok", "--json"]) == 0
+    assert (
+        run(["--root", root, "agent", "done", name, "--outcome", "ok", "--json"]) == 0
+    )
     rec = json.loads(capsys.readouterr().out)
     assert rec["state"] == "done" and rec["outcome"] == "ok"
     assert rec["report"] == f".rh/reports/{name}.md"
@@ -1312,13 +1725,24 @@ def test_agent_done_records_the_report(tmp_path, capsys):
 def test_agent_done_closed_needs_no_report(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+        ]
+    )
     run(["--root", root, "spawn", "researcher", "go"])
-    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())[
+        "name"
+    ]
     capsys.readouterr()
     assert run(["--root", root, "agent", "done", name, "--outcome", "closed"]) == 0
-    assert agentstate.load(tmp_path, name)["state"] == "closed"
+    rec = agentstate.load(tmp_path, name)
+    assert rec is not None and rec["state"] == "closed"
     # an unknown name is refused, not invented
     assert run(["--root", root, "agent", "done", "rh-nope"]) == 1
     assert "no agent named" in capsys.readouterr().err
@@ -1328,12 +1752,22 @@ def test_agent_done_pushes_one_line_to_the_orchestrator(tmp_path, capsys):
     """`rh agent done` writes the state file AND notifies the recorded pane."""
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "project.name=Optics Lab",
-         "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}",
-         "agents.notify=printf %s {message} > {root}/note.txt"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "project.name=Optics Lab",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+            "agents.notify=printf %s {message} > {root}/note.txt",
+        ]
+    )
     run(["--root", root, "spawn", "researcher", "go"])
-    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())[
+        "name"
+    ]
     (tmp_path / ".rh" / "reports" / f"{name}.md").write_text("done\n")
     (tmp_path / ".rh" / "orchestrator.json").write_text(
         json.dumps({"backend": "herdr", "pane": "w1:p2", "session": ""})
@@ -1352,39 +1786,63 @@ def test_agent_done_skips_the_push_when_the_orchestrator_is_the_caller(
 ):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}",
-         "agents.notify=printf %s {message} > {root}/note.txt"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+            "agents.notify=printf %s {message} > {root}/note.txt",
+        ]
+    )
     run(["--root", root, "spawn", "researcher", "go"])
-    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())[
+        "name"
+    ]
     (tmp_path / ".rh" / "reports" / f"{name}.md").write_text("done\n")
     (tmp_path / ".rh" / "orchestrator.json").write_text(
         json.dumps({"backend": "tuios", "pane": "pane-7", "session": "s"})
     )
     monkeypatch.delenv("HERDR_PANE_ID", raising=False)
-    monkeypatch.setenv("TUIOS_PANE_ID", "pane-7")  # the orchestrator itself called close
+    monkeypatch.setenv(
+        "TUIOS_PANE_ID", "pane-7"
+    )  # the orchestrator itself called close
     capsys.readouterr()
     assert run(["--root", root, "agent", "done", name, "--outcome", "closed"]) == 0
     assert not (tmp_path / "note.txt").exists()
     assert "Orchestrator is the caller" in capsys.readouterr().out
 
 
-def test_detached_agent_pushes_despite_the_inherited_pane(tmp_path, capsys, monkeypatch):
+def test_detached_agent_pushes_despite_the_inherited_pane(
+    tmp_path, capsys, monkeypatch
+):
     """A background agent inherits the Orchestrator's pane env; RH_AGENT says it is not the caller."""
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}",
-         "agents.notify=printf %s {message} > {root}/note.txt"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+            "agents.notify=printf %s {message} > {root}/note.txt",
+        ]
+    )
     run(["--root", root, "spawn", "researcher", "go"])
-    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())[
+        "name"
+    ]
     (tmp_path / ".rh" / "reports" / f"{name}.md").write_text("done\n")
     (tmp_path / ".rh" / "orchestrator.json").write_text(
         json.dumps({"backend": "tuios", "pane": "pane-7", "session": "s"})
     )
     monkeypatch.delenv("HERDR_PANE_ID", raising=False)
     monkeypatch.setenv("TUIOS_PANE_ID", "pane-7")  # inherited, same as the orchestrator
-    monkeypatch.setenv("RH_AGENT", name)           # but this process is the agent
+    monkeypatch.setenv("RH_AGENT", name)  # but this process is the agent
     capsys.readouterr()
     assert run(["--root", root, "agent", "done", name, "--json"]) == 0
     data = json.loads(capsys.readouterr().out)
@@ -1396,11 +1854,21 @@ def test_agent_done_refuses_a_notify_template_with_a_typo(tmp_path, capsys):
     """An unknown placeholder is a typo, not something to type into the pane."""
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}",
-         "agents.notify=printf %s {nope} > {root}/note.txt"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+            "agents.notify=printf %s {nope} > {root}/note.txt",
+        ]
+    )
     run(["--root", root, "spawn", "researcher", "go"])
-    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())[
+        "name"
+    ]
     (tmp_path / ".rh" / "reports" / f"{name}.md").write_text("done\n")
     (tmp_path / ".rh" / "orchestrator.json").write_text(
         json.dumps({"backend": "herdr", "pane": "w1:p2", "session": ""})
@@ -1418,8 +1886,9 @@ def test_resume_records_the_backend_pane(tmp_path, monkeypatch):
     monkeypatch.setenv("HERDR_PANE_ID", "w1:p2")
     monkeypatch.setenv("HERDR_SESSION", "lab")
     addr = notify.record(tmp_path)
-    assert addr["backend"] == "herdr" and addr["pane"] == "w1:p2"
-    assert notify.load(tmp_path)["session"] == "lab"
+    assert addr is not None and addr["backend"] == "herdr" and addr["pane"] == "w1:p2"
+    loaded = notify.load(tmp_path)
+    assert loaded is not None and loaded["session"] == "lab"
     notify.clear(tmp_path)
     assert notify.load(tmp_path) is None
 
@@ -1434,7 +1903,9 @@ def test_resume_records_the_configured_backends_address(tmp_path, monkeypatch):
         config.DEFAULT_ENV, {"agents": {"backend": "tuios", "notify": ""}}
     )
     addr = notify.record(tmp_path, env)
-    assert addr["backend"] == "tuios" and addr["pane"] == "82c565ca"
+    assert (
+        addr is not None and addr["backend"] == "tuios" and addr["pane"] == "82c565ca"
+    )
     assert addr["session"] == "session-0"
     template, source = notify.resolve_template(env, "tuios")
     assert source == "backends.tuios.notify" and "-w {orchestrator}" in template
@@ -1442,9 +1913,9 @@ def test_resume_records_the_configured_backends_address(tmp_path, monkeypatch):
 
 def test_stale_recorded_backend_is_refused_not_misdirected(tmp_path):
     (tmp_path / ".rh").mkdir()
-    (tmp_path / ".rh" / "orchestrator.json").write_text(json.dumps(
-        {"backend": "herdr", "pane": "w1:p2", "session": ""}
-    ))
+    (tmp_path / ".rh" / "orchestrator.json").write_text(
+        json.dumps({"backend": "herdr", "pane": "w1:p2", "session": ""})
+    )
     env = config.deep_merge(
         config.DEFAULT_ENV, {"agents": {"backend": "tuios", "notify": ""}}
     )
@@ -1464,11 +1935,20 @@ def test_completion_message_names_work_not_a_report():
 def test_agent_done_finds_a_name_case_insensitively(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set",
-         "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+        ]
+    )
     run(["--root", root, "spawn", "researcher", "go"])
-    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())[
+        "name"
+    ]
     (tmp_path / ".rh" / "reports" / f"{name}.md").write_text("done\n")
     capsys.readouterr()
     assert run(["--root", root, "agent", "done", name.lower(), "--json"]) == 0
@@ -1478,13 +1958,24 @@ def test_agent_done_finds_a_name_case_insensitively(tmp_path, capsys):
 
 def test_agent_wait_returns_when_the_marker_lands(tmp_path, capsys):
     import threading
+
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "project.name=Optics Lab",
-         "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "project.name=Optics Lab",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+        ]
+    )
     run(["--root", root, "spawn", "researcher", "go"])
-    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())[
+        "name"
+    ]
     report = tmp_path / ".rh" / "reports" / f"{name}.md"
     report.write_text("done\n")
 
@@ -1495,8 +1986,10 @@ def test_agent_wait_returns_when_the_marker_lands(tmp_path, capsys):
     timer.start()
     capsys.readouterr()
     try:
-        assert run(["--root", root, "agent", "wait", "--name", name,
-                    "--timeout", "10"]) == 0
+        assert (
+            run(["--root", root, "agent", "wait", "--name", name, "--timeout", "10"])
+            == 0
+        )
     finally:
         timer.cancel()
     out = capsys.readouterr().out
@@ -1506,12 +1999,28 @@ def test_agent_wait_returns_when_the_marker_lands(tmp_path, capsys):
 def test_agent_wait_times_out_and_names_the_open_agents(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "project.name=Optics Lab", "agents.count=4",
-         "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "project.name=Optics Lab",
+            "agents.count=4",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+        ]
+    )
     for role in ("researcher", "critique"):
-        run(["--root", root, "env", "set",
-             f"agents.commands.{role}=pi --model {{model}} {{prompt}}"])
+        run(
+            [
+                "--root",
+                root,
+                "env",
+                "set",
+                f"agents.commands.{role}=pi --model {{model}} {{prompt}}",
+            ]
+        )
         run(["--root", root, "spawn", role, "go"])
     capsys.readouterr()
     assert run(["--root", root, "agent", "wait", "--timeout", "1"]) == 1
@@ -1533,16 +2042,25 @@ def test_agent_info_missing_role_exits_zero(tmp_path, capsys):
 def test_failed_pane_command_is_reported_and_recorded(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set",
-         "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=false {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=false {command}",
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "spawn", "researcher", "go"]) == 0
     out = capsys.readouterr().out
     assert "pane command failed" in out
     recs = [
         json.loads(line)
-        for line in (tmp_path / ".rh" / "logs" / "spawns.jsonl").read_text().splitlines()
+        for line in (tmp_path / ".rh" / "logs" / "spawns.jsonl")
+        .read_text()
+        .splitlines()
     ]
     assert recs[-1]["mode"] == "pane" and recs[-1]["source"] == "agents.spawn"
 
@@ -1550,16 +2068,26 @@ def test_failed_pane_command_is_reported_and_recorded(tmp_path, capsys):
 def test_pane_spawns_count_and_done_frees_the_budget(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "agents.count=1",
-         "agents.commands.researcher=pi --model {model} {prompt}",
-         "agents.spawn=true {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.count=1",
+            "agents.commands.researcher=pi --model {model} {prompt}",
+            "agents.spawn=true {command}",
+        ]
+    )
     run(["--root", root, "spawn", "researcher", "go"])
     capsys.readouterr()
     assert spawn.running_count(tmp_path) == 1
     # a pane agent now occupies the budget — the refusal names it
     assert run(["--root", root, "spawn", "researcher", "go again", "--dry-run"]) == 1
     err = capsys.readouterr().err
-    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())["name"]
+    name = json.loads(next((tmp_path / ".rh" / "agents").glob("*.json")).read_text())[
+        "name"
+    ]
     assert name in err and "open" in err
     assert run(["--root", root, "agent", "done", name, "--outcome", "closed"]) == 0
     capsys.readouterr()
@@ -1578,18 +2106,42 @@ def test_agent_status_empty(tmp_path, capsys):
 def test_budget_enforcement(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init"])
-    run(["--root", root, "env", "set", "agents.count=1",
-         "agents.commands.researcher=pi --model {model} --system-prompt-file {agent_file} --prompt-file {prompt_file}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.count=1",
+            "agents.commands.researcher=pi --model {model} --system-prompt-file {agent_file} --prompt-file {prompt_file}",
+        ]
+    )
     # pre-seed one alive entry
     import json as _json
     import os
+
     f = tmp_path / ".rh" / "logs" / "spawns.jsonl"
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(_json.dumps({"role": "researcher", "pid": os.getpid(), "mode": "background", "model": "m", "source": "x", "ts": "t"}) + "\n")
+    f.write_text(
+        _json.dumps(
+            {
+                "role": "researcher",
+                "pid": os.getpid(),
+                "mode": "background",
+                "model": "m",
+                "source": "x",
+                "ts": "t",
+            }
+        )
+        + "\n"
+    )
     capsys.readouterr()
     assert run(["--root", root, "spawn", "researcher", "do S01", "--dry-run"]) == 1
     assert "agents.count" in capsys.readouterr().err
-    assert run(["--root", root, "spawn", "researcher", "do S01", "--dry-run", "--force"]) == 0
+    assert (
+        run(["--root", root, "spawn", "researcher", "do S01", "--dry-run", "--force"])
+        == 0
+    )
 
 
 def test_init_fills_the_spawn_template_from_the_backend(tmp_path, capsys):
@@ -1611,8 +2163,16 @@ def test_doctor_reports_a_missing_backend_binary(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     # `sh` exists everywhere; the harness binary itself is not what this tests
-    run(["--root", root, "env", "set", "agents.backend=tmux",
-         "agents.commands.researcher=sh {agent_file} {prompt}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.backend=tmux",
+            "agents.commands.researcher=sh {agent_file} {prompt}",
+        ]
+    )
     capsys.readouterr()
     tmux = bool(shutil.which("tmux"))
     assert run(["--root", root, "doctor", "--json"]) == (0 if tmux else 1)
@@ -1634,14 +2194,29 @@ def test_background_spawn_is_recorded_and_budgeted(tmp_path, capsys):
     import json as _json
     import os
     import signal
+
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     run(["--root", root, "agent", "write", "researcher"])
-    run(["--root", root, "env", "set", "agents.count=1", "agents.commands.researcher=/bin/sh -c 'sleep 30'"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.count=1",
+            "agents.commands.researcher=/bin/sh -c 'sleep 30'",
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "spawn", "researcher", "do S01"]) == 0
-    recs = [_json.loads(l) for l in (tmp_path / ".rh" / "logs" / "spawns.jsonl").read_text().splitlines()]
-    assert recs and recs[-1]["role"] == "researcher" and recs[-1]["mode"] == "background"
+    recs = [
+        _json.loads(l)
+        for l in (tmp_path / ".rh" / "logs" / "spawns.jsonl").read_text().splitlines()
+    ]
+    assert (
+        recs and recs[-1]["role"] == "researcher" and recs[-1]["mode"] == "background"
+    )
     pid = recs[-1]["pid"]
     try:
         assert spawn.running_count(tmp_path) == 1
@@ -1705,8 +2280,17 @@ def test_init_questionnaire_skip_writes_nothing(tmp_path, capsys, monkeypatch):
     """`s` means skip: the key is left alone, not written as the string "s"."""
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "agents.backend=tuios", "agents.cli=pi",
-         "agents.skills=research-helper,tuios"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.backend=tuios",
+            "agents.cli=pi",
+            "agents.skills=research-helper,tuios",
+        ]
+    )
     before = config.load_env(tmp_path)
     capsys.readouterr()
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
@@ -1726,8 +2310,19 @@ def test_init_questionnaire_enter_keeps_existing_config(tmp_path, capsys, monkey
     """Defaults come from ENV.md, so Enter never downgrades a configured project."""
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "agents.count=3", "agents.backend=tuios",
-         "agents.cli=pi", "agents.skills=research-helper,tuios", "agents.split=vertical"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.count=3",
+            "agents.backend=tuios",
+            "agents.cli=pi",
+            "agents.skills=research-helper,tuios",
+            "agents.split=vertical",
+        ]
+    )
     capsys.readouterr()
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda *a: "")
@@ -1835,9 +2430,16 @@ def test_deep_merge_does_not_mutate_defaults(tmp_path):
 def test_doctor_flags_missing_role_file_for_configured_role(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set",
-         'agents.roles.coder={"provider":"pi","model":"m1"}',
-         "agents.commands.coder=sh --system-prompt-file {agent_file} --prompt-file {prompt_file}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            'agents.roles.coder={"provider":"pi","model":"m1"}',
+            "agents.commands.coder=sh --system-prompt-file {agent_file} --prompt-file {prompt_file}",
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "doctor", "--json"]) == 1
     ids = {c["id"]: c for c in payload(capsys.readouterr().out, "{")["checks"]}
@@ -1854,14 +2456,17 @@ def test_checklist_future_phases_are_not_pending(tmp_path, capsys):
     data = checklist.build_checklist(tmp_path)
     by_id = {i["id"]: i for i in data["items"]}
     assert by_id["phase-9"]["status"] == "later"
-    assert data["pending"] == len([i for i in data["items"] if i["status"] == "pending"])
+    assert data["pending"] == len(
+        [i for i in data["items"] if i["status"] == "pending"]
+    )
 
 
 def test_checklist_accepts_bold_status_header(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     paths.artifact_path(tmp_path, "STATUS.md").write_text(
-        "phase: **6 IMPLEMENT** | step: S05 | updated: 2026-11-06T06:40\n")
+        "phase: **6 IMPLEMENT** | step: S05 | updated: 2026-11-06T06:40\n"
+    )
     capsys.readouterr()
     by_id = {i["id"]: i for i in checklist.build_checklist(tmp_path)["items"]}
     assert by_id["content-status-header"]["status"] == "ok"
@@ -1872,8 +2477,11 @@ def test_checklist_reports_the_missing_header_part(tmp_path, capsys):
     run(["--root", root, "init", "--non-interactive"])
     # the header is a phase-5 artifact, so the project must have got there
     (tmp_path / ".rh" / "tasks.json").write_text(
-        json.dumps({"version": 1, "project_name": "", "current_phase": 6, "tasks": []}))
-    paths.artifact_path(tmp_path, "STATUS.md").write_text("phase: 6 IMPLEMENT | step: S05\n")
+        json.dumps({"version": 1, "project_name": "", "current_phase": 6, "tasks": []})
+    )
+    paths.artifact_path(tmp_path, "STATUS.md").write_text(
+        "phase: 6 IMPLEMENT | step: S05\n"
+    )
     capsys.readouterr()
     by_id = {i["id"]: i for i in checklist.build_checklist(tmp_path)["items"]}
     item = by_id["content-status-header"]
@@ -1884,26 +2492,36 @@ def test_checklist_flags_a_history_over_ten_entries(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     (tmp_path / ".rh" / "tasks.json").write_text(
-        json.dumps({"version": 1, "project_name": "", "current_phase": 6, "tasks": []}))
+        json.dumps({"version": 1, "project_name": "", "current_phase": 6, "tasks": []})
+    )
     entries = "".join(f"- 2026-11-06T06:{i:02d} S{i:02d} done\n" for i in range(14))
     paths.artifact_path(tmp_path, "STATUS.md").write_text(
         "phase: 6 IMPLEMENT | step: S14 | updated: 2026-11-06T07:00\n"
-        "blockers: none\nhistory:\n" + entries)
+        "blockers: none\nhistory:\n" + entries
+    )
     capsys.readouterr()
-    item = {i["id"]: i for i in checklist.build_checklist(tmp_path)["items"]}["content-status-history"]
+    item = {i["id"]: i for i in checklist.build_checklist(tmp_path)["items"]}[
+        "content-status-history"
+    ]
     assert item["status"] == "pending"
-    assert "14" in item["detail"] and "cap 10" in item["detail"] and ".rh/logs/" in item["detail"]
+    assert (
+        "14" in item["detail"]
+        and "cap 10" in item["detail"]
+        and ".rh/logs/" in item["detail"]
+    )
 
 
 def test_checklist_accepts_a_history_under_the_cap(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     (tmp_path / ".rh" / "tasks.json").write_text(
-        json.dumps({"version": 1, "project_name": "", "current_phase": 6, "tasks": []}))
+        json.dumps({"version": 1, "project_name": "", "current_phase": 6, "tasks": []})
+    )
     paths.artifact_path(tmp_path, "STATUS.md").write_text(
         "phase: 6 IMPLEMENT | step: S03 | updated: 2026-11-06T07:00\n"
         "## History\n- 2026-11-06T06:30 S03 done\n- 2026-11-06T06:10 S02 done\n"
-        "- 2026-11-06T05:50 S01 done\n")
+        "- 2026-11-06T05:50 S01 done\n"
+    )
     capsys.readouterr()
     by_id = {i["id"]: i for i in checklist.build_checklist(tmp_path)["items"]}
     assert by_id["content-status-history"]["status"] == "ok"
@@ -1914,9 +2532,11 @@ def test_checklist_history_item_survives_a_status_without_history(tmp_path, caps
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     (tmp_path / ".rh" / "tasks.json").write_text(
-        json.dumps({"version": 1, "project_name": "", "current_phase": 6, "tasks": []}))
+        json.dumps({"version": 1, "project_name": "", "current_phase": 6, "tasks": []})
+    )
     paths.artifact_path(tmp_path, "STATUS.md").write_text(
-        "phase: 6 IMPLEMENT | step: S03 | updated: 2026-11-06T07:00\nblockers: none\n")
+        "phase: 6 IMPLEMENT | step: S03 | updated: 2026-11-06T07:00\nblockers: none\n"
+    )
     capsys.readouterr()
     by_id = {i["id"]: i for i in checklist.build_checklist(tmp_path)["items"]}
     assert by_id["content-status-history"]["status"] == "ok"
@@ -1926,9 +2546,16 @@ def test_dry_run_writes_no_prompt_files(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     run(["--root", root, "agent", "write", "researcher"])
-    run(["--root", root, "env", "set",
-         "agents.commands.researcher=pi --system-prompt-file {agent_file} --prompt-file {prompt_file}",
-         "agents.commands.orchestrator=pi --system-prompt-file {agent_file} --prompt-file {prompt_file}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.commands.researcher=pi --system-prompt-file {agent_file} --prompt-file {prompt_file}",
+            "agents.commands.orchestrator=pi --system-prompt-file {agent_file} --prompt-file {prompt_file}",
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "spawn", "researcher", "do it", "--dry-run"]) == 0
     assert run(["--root", root, "resume", "--dry-run"]) == 0
@@ -1942,7 +2569,9 @@ def test_init_creates_role_files_and_orchestrator_checklist(tmp_path, capsys):
     assert run(["--root", root, "init", "--non-interactive"]) == 0
     agents_dir = tmp_path / ".rh" / "agents"
     assert (agents_dir / "orchestrator.md").exists()
-    assert {"orchestrator", "researcher", "critique", "reviewer"} <= {p.stem for p in agents_dir.glob("*.md")}
+    assert {"orchestrator", "researcher", "critique", "reviewer"} <= {
+        p.stem for p in agents_dir.glob("*.md")
+    }
     text = (agents_dir / "orchestrator.md").read_text()
     assert "ORCHESTRATOR agent" in text and "May not: implement" in text
 
@@ -1950,16 +2579,18 @@ def test_init_creates_role_files_and_orchestrator_checklist(tmp_path, capsys):
     assert checklist.exists()
     body = checklist.read_text()
     assert "## Setup tasks" in body
-    assert ".rh/ENVIRONMENT.md" in body           # ask the user for the environment
-    assert "agents.commands" in body              # wire the launch commands
-    assert "workflow.drawio" in body               # author it after the plan
-    assert ".rh/workflow.mmd" in body               # the fallback source
-    assert "[ ]" in body                          # pending work is visible
+    assert ".rh/ENVIRONMENT.md" in body  # ask the user for the environment
+    assert "agents.commands" in body  # wire the launch commands
+    assert "workflow.drawio" in body  # author it after the plan
+    assert ".rh/workflow.mmd" in body  # the fallback source
+    assert "[ ]" in body  # pending work is visible
 
 
 def test_init_applies_the_chosen_harness_template(tmp_path, capsys, monkeypatch):
     """The harness answer from the questionnaire fills the launch commands."""
-    answers = iter(["", "", "", "", "", "", "", "pi", ""])  # ..., harness = pi (deliverable question included)
+    answers = iter(
+        ["", "", "", "", "", "", "", "pi", ""]
+    )  # ..., harness = pi (deliverable question included)
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda *a: next(answers))
     root = str(tmp_path)
@@ -1969,8 +2600,8 @@ def test_init_applies_the_chosen_harness_template(tmp_path, capsys, monkeypatch)
     assert env["agents"]["cli"] == "pi"
     cmd = env["agents"]["commands"]["orchestrator"]
     assert cmd.startswith("pi ") and "{agent_file}" in cmd and "{prompt}" in cmd
-    assert "--append-system-prompt" in cmd          # append, never replace
-    assert "--skill" not in cmd                     # orchestrator needs every skill
+    assert "--append-system-prompt" in cmd  # append, never replace
+    assert "--skill" not in cmd  # orchestrator needs every skill
     assert "--prompt-file" not in cmd and "--prompt-template" not in cmd
     # and the file is on disk for the next session
     assert (tmp_path / ".rh" / "agents" / "orchestrator.md").exists()
@@ -1989,11 +2620,14 @@ def test_legacy_env_md_is_migrated_not_leaked(tmp_path, capsys):
     (tmp_path / ".rh" / "env.json").unlink()
     (tmp_path / ".rh" / "ENV.md").write_text(
         '```json\n{"project": {"name": "legacy"}, "agents": {"count": 3}}\n```\n\n'
-        "## Environment\n\n- meep 1.29.0\n")
+        "## Environment\n\n- meep 1.29.0\n"
+    )
     capsys.readouterr()
     assert run(["--root", root, "status", "--json"]) == 0
     assert payload(capsys.readouterr().out, "{")["name"] == "legacy"
-    assert json.loads((tmp_path / ".rh" / "env.json").read_text())["agents"]["count"] == 3
+    assert (
+        json.loads((tmp_path / ".rh" / "env.json").read_text())["agents"]["count"] == 3
+    )
     assert "meep 1.29.0" in (tmp_path / ".rh" / "ENVIRONMENT.md").read_text()
     assert not (tmp_path / ".rh" / "ENV.md").exists()
     assert list((tmp_path / ".rh" / ".bak").rglob("ENV.md"))  # archived, never deleted
@@ -2002,7 +2636,9 @@ def test_legacy_env_md_is_migrated_not_leaked(tmp_path, capsys):
 def test_checklist_write_refreshes_the_file(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    paths.artifact_path(tmp_path, "STATUS.md").write_text("phase: 0 CONFIG | step: S01 | updated: now\n")
+    paths.artifact_path(tmp_path, "STATUS.md").write_text(
+        "phase: 0 CONFIG | step: S01 | updated: now\n"
+    )
     capsys.readouterr()
     dest, data = checklist.write_checklist(tmp_path)
     assert str(dest).endswith(".rh/CHECKLIST.md")
@@ -2013,8 +2649,16 @@ def test_resume_falls_back_to_the_role_file_when_no_template(tmp_path, capsys):
     """With only agents.cli set, the role file still reaches the harness."""
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "agents.cli=sh",
-         'agents.roles.orchestrator={"provider":"x","model":"m"}'])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.cli=sh",
+            'agents.roles.orchestrator={"provider":"x","model":"m"}',
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "resume", "--dry-run", "--json"]) == 0
     data = payload(capsys.readouterr().out, "{")
@@ -2023,7 +2667,9 @@ def test_resume_falls_back_to_the_role_file_when_no_template(tmp_path, capsys):
     assert "Load the `research-helper` skill" in data["prompt"]
 
 
-def test_init_questionnaire_renders_shortcuts_and_q_finishes(tmp_path, capsys, monkeypatch):
+def test_init_questionnaire_renders_shortcuts_and_q_finishes(
+    tmp_path, capsys, monkeypatch
+):
     """The wizard shows the keys; `q` finishes with the answers collected so far."""
     answers = iter(["demo", "q"])
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
@@ -2054,7 +2700,9 @@ def test_init_questionnaire_offers_papr_library(tmp_path, capsys, monkeypatch):
     assert payload(capsys.readouterr().out, "{")["literature"]["library"] == "papr"
 
 
-def test_init_questionnaire_other_accepts_a_custom_binary(tmp_path, capsys, monkeypatch):
+def test_init_questionnaire_other_accepts_a_custom_binary(
+    tmp_path, capsys, monkeypatch
+):
     """Choosing `other` opens a free-text prompt for a binary that is not detected."""
     answers = iter(["", "", "", "", "other", "mycli", "", "", "", ""])
     monkeypatch.setattr("sys.stdin.isatty", lambda: True)
@@ -2063,7 +2711,9 @@ def test_init_questionnaire_other_accepts_a_custom_binary(tmp_path, capsys, monk
     capsys.readouterr()
     assert run(["--root", root, "init"]) == 0
     out = capsys.readouterr().out
-    assert "1)" in out and "other — type it" in out  # numbered options, not free text only
+    assert (
+        "1)" in out and "other — type it" in out
+    )  # numbered options, not free text only
     assert config.load_env(tmp_path)["agents"]["cli"] == "mycli"
 
 
@@ -2074,7 +2724,7 @@ def test_short_alias_tasks(tmp_path, capsys):
     capsys.readouterr()
     assert run(["--root", root, "-t", "--json"]) == 0
     out = capsys.readouterr().out
-    assert json.loads(out[out.index("{"):])["summary"]["total"] == 0
+    assert json.loads(out[out.index("{") :])["summary"]["total"] == 0
 
 
 def test_short_alias_resume_matches_resume(tmp_path, capsys):
@@ -2165,8 +2815,11 @@ def test_board_strict_load_rejects_bad_shape(tmp_path):
     root = tmp_path
     run(["--root", str(root), "init", "--non-interactive"])
     board = root / ".rh" / "tasks.json"
-    for bad in ('{"tasks": "nope"}', '{"tasks": [{"title": "no id"}]}',
-                '{"tasks": [{"id": "T-1"}, {"id": "T-1"}]}'):
+    for bad in (
+        '{"tasks": "nope"}',
+        '{"tasks": [{"title": "no id"}]}',
+        '{"tasks": [{"id": "T-1"}, {"id": "T-1"}]}',
+    ):
         board.write_text(bad)
         with pytest.raises(ValueError):
             tasks.TaskStore(root).load(strict=True)
@@ -2198,7 +2851,9 @@ def test_remove_cascades_and_guards(tmp_path):
     store.add("steps", task_id="S", subtasks=["one", "two"])
     removed = store.remove("S.1")
     assert removed["parent"] == "S" and removed["subtask"] is True
-    assert [s["id"] for s in store.get("S")["subtasks"]] == ["S.2"]
+    parent = store.get("S")
+    assert parent is not None
+    assert [s["id"] for s in parent["subtasks"]] == ["S.2"]
     with pytest.raises(KeyError):
         store.remove("nope")
 
@@ -2234,12 +2889,36 @@ def test_reorder_is_relative_and_stays_in_phase(tmp_path):
 def test_tasks_info_renders_every_field(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    assert run(
-        ["--root", root, "add", "task", "run the sim", "--id", "S01",
-         "--phase", "6", "--owner", "researcher", "--deliverable", "results/s01.csv",
-         "--verify", "pytest -q", "--depends-on", "S00", "--kind", "spike",
-         "--subtask", "write input", "--subtask", "run"]
-    ) == 0
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "add",
+                "task",
+                "run the sim",
+                "--id",
+                "S01",
+                "--phase",
+                "6",
+                "--owner",
+                "researcher",
+                "--deliverable",
+                "results/s01.csv",
+                "--verify",
+                "pytest -q",
+                "--depends-on",
+                "S00",
+                "--kind",
+                "spike",
+                "--subtask",
+                "write input",
+                "--subtask",
+                "run",
+            ]
+        )
+        == 0
+    )
     capsys.readouterr()
     assert run(["--root", root, "tasks", "info", "S01", "--json"]) == 0
     data = payload(capsys.readouterr().out, "{")
@@ -2262,9 +2941,16 @@ def test_tasks_rm_and_reorder_commands(tmp_path, capsys):
     for tid in ("A", "B", "C"):
         run(["--root", root, "add", "task", tid, "--id", tid])
     assert run(["--root", root, "tasks", "reorder", "C", "--before", "A"]) == 0
-    assert [t["id"] for t in json.loads(board_file.read_text())["tasks"]] == ["C", "A", "B"]
+    assert [t["id"] for t in json.loads(board_file.read_text())["tasks"]] == [
+        "C",
+        "A",
+        "B",
+    ]
 
-    assert run(["--root", root, "tasks", "reorder", "C", "--before", "A", "--after", "B"]) == 1
+    assert (
+        run(["--root", root, "tasks", "reorder", "C", "--before", "A", "--after", "B"])
+        == 1
+    )
     run(["--root", root, "add", "task", "X", "--id", "X", "--phase", "5"])
     before = board_file.read_text()
     assert run(["--root", root, "tasks", "reorder", "X", "--before", "A"]) == 1
@@ -2295,9 +2981,7 @@ def test_corrupt_board_warns_on_reads(tmp_path, capsys):
 
 
 def _line_with(path, needle):
-    return next(
-        line for line in path.read_text().splitlines() if needle in line
-    )
+    return next(line for line in path.read_text().splitlines() if needle in line)
 
 
 def test_environment_notes_survive_a_non_utf8_file(tmp_path):
@@ -2332,7 +3016,9 @@ def test_checklist_keeps_manual_ticks(tmp_path):
     run(["--root", str(root), "init", "--non-interactive"])
     path = root / ".rh" / "CHECKLIST.md"
     target = _line_with(path, "<!-- setup-rh-version pending -->")
-    path.write_text(path.read_text().replace(target, target.replace("- [ ]", "- [x]", 1)))
+    path.write_text(
+        path.read_text().replace(target, target.replace("- [ ]", "- [x]", 1))
+    )
 
     checklist.write_checklist(root)
 
@@ -2414,8 +3100,8 @@ def test_init_force_adds_the_chart_rules_to_a_tailored_graphiker(tmp_path, capsy
 
     assert run(["--root", root, "init", "--non-interactive", "--force"]) == 0
     text = graphiker.read_text()
-    assert text.startswith(tailored)                  # nothing removed or moved
-    assert agents.GRAPHIKER_CHART_MARK in text        # the reader-facing chart rules
+    assert text.startswith(tailored)  # nothing removed or moved
+    assert agents.GRAPHIKER_CHART_MARK in text  # the reader-facing chart rules
     assert text.count(agents.GRAPHIKER_CHART_MARK) == 1
     # a second upgrade does not append it again
     assert run(["--root", root, "init", "--non-interactive", "--force"]) == 0
@@ -2431,9 +3117,17 @@ def test_init_force_repairs_only_shipped_harness_commands(tmp_path, capsys):
         "--append-system-prompt {agent_file} {prompt}"
     )
     mine = "my-harness --model {model} {prompt}"
-    run(["--root", root, "env", "set", "agents.cli=pi",
-         f"agents.commands.default={legacy}",
-         f"agents.commands.researcher={mine}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.cli=pi",
+            f"agents.commands.default={legacy}",
+            f"agents.commands.researcher={mine}",
+        ]
+    )
     capsys.readouterr()
 
     assert run(["--root", root, "init", "--non-interactive", "--force"]) == 0
@@ -2500,10 +3194,19 @@ def test_end_to_end_completion_contract_and_preflight(tmp_path, capsys):
     """One project: two agents of a role, one reports, the budget frees, preflight arbitrates."""
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "env", "set", "project.name=Optics Lab", "agents.count=2",
-         "agents.commands.researcher=pi --model {model} --append-system-prompt {agent_file} {prompt}",
-         "agents.commands.critique=pi --model {model} --append-system-prompt {agent_file} {prompt}",
-         "agents.spawn=true {command}"])
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "project.name=Optics Lab",
+            "agents.count=2",
+            "agents.commands.researcher=pi --model {model} --append-system-prompt {agent_file} {prompt}",
+            "agents.commands.critique=pi --model {model} --append-system-prompt {agent_file} {prompt}",
+            "agents.spawn=true {command}",
+        ]
+    )
     capsys.readouterr()
 
     # two agents of one role get their own name, brief and state file
@@ -2531,8 +3234,9 @@ def test_end_to_end_completion_contract_and_preflight(tmp_path, capsys):
     states = {r["name"]: r["state"] for r in rows if r.get("name")}
     assert states[first] == "done"
     assert states[second] == "open"
-    assert run(["--root", root, "agent", "wait", "--name",
-                first, "--timeout", "1"]) == 0
+    assert (
+        run(["--root", root, "agent", "wait", "--name", first, "--timeout", "1"]) == 0
+    )
     assert "done" in capsys.readouterr().out
     # the freed slot takes the critique agent
     assert run(["--root", root, "spawn", "critique", "review it"]) == 0
@@ -2582,8 +3286,21 @@ def test_init_writes_seven_roles_and_graphiker_is_listed(tmp_path, capsys):
 def test_subtasks_are_indented_under_their_task(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
-    run(["--root", root, "add", "task", "main step", "--id", "S01",
-         "--subtask", "profile one cell", "--subtask", "fit the curve"])
+    run(
+        [
+            "--root",
+            root,
+            "add",
+            "task",
+            "main step",
+            "--id",
+            "S01",
+            "--subtask",
+            "profile one cell",
+            "--subtask",
+            "fit the curve",
+        ]
+    )
     run(["--root", root, "add", "task", "other step", "--id", "S02"])
     capsys.readouterr()
     assert run(["--root", root, "tasks"]) == 0
@@ -2592,7 +3309,7 @@ def test_subtasks_are_indented_under_their_task(tmp_path, capsys):
     assert "  ↳ S01.1" in lines[start + 1]
     assert "profile one cell" in lines[start + 1]
     assert "  ↳ S01.2" in lines[start + 2]
-    assert not any("↳" in line for line in lines[start:start + 1])
+    assert not any("↳" in line for line in lines[start : start + 1])
 
 
 def test_starter_role_files_carry_data_and_side_rules():
@@ -2622,9 +3339,25 @@ def test_data_add_links_script_and_datasheet(tmp_path, capsys):
     run(["--root", root, "init", "--non-interactive"])
     _result_fixture(tmp_path)
     capsys.readouterr()
-    assert run(["--root", root, "data", "add", "results/S01.csv",
-                "--script", "src/make.py", "--from", "data.csv",
-                "--note", "first run", "--json"]) == 0
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "data",
+                "add",
+                "results/S01.csv",
+                "--script",
+                "src/make.py",
+                "--from",
+                "data.csv",
+                "--note",
+                "first run",
+                "--json",
+            ]
+        )
+        == 0
+    )
     entry = payload(capsys.readouterr().out, "{")
     assert entry["result"] == "results/S01.csv"
     assert entry["script"] == "src/make.py"
@@ -2634,8 +3367,20 @@ def test_data_add_links_script_and_datasheet(tmp_path, capsys):
     report = payload(capsys.readouterr().out, "{")
     assert report["ok"] is True and report["unregistered"] == []
     # a script that does not exist is refused, not recorded
-    assert run(["--root", root, "data", "add", "results/S01.csv",
-                "--script", "src/nope.py"]) == 1
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "data",
+                "add",
+                "results/S01.csv",
+                "--script",
+                "src/nope.py",
+            ]
+        )
+        == 1
+    )
 
 
 def test_data_check_fails_on_an_unregistered_or_changed_result(tmp_path, capsys):
@@ -2659,12 +3404,32 @@ def test_data_replaces_archives_and_supersedes_with_a_reason(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     _result_fixture(tmp_path)
-    run(["--root", root, "data", "add", "results/S01.csv", "--script", "src/make.py",
-         "--from", "data.csv"])
+    run(
+        [
+            "--root",
+            root,
+            "data",
+            "add",
+            "results/S01.csv",
+            "--script",
+            "src/make.py",
+            "--from",
+            "data.csv",
+        ]
+    )
     (tmp_path / "results" / "S02.csv").write_text("x,y\n0.4,0.6\n")
     capsys.readouterr()
-    args = ["--root", root, "data", "add", "results/S02.csv", "--script", "src/make.py",
-            "--replaces", "results/S01.csv"]
+    args = [
+        "--root",
+        root,
+        "data",
+        "add",
+        "results/S02.csv",
+        "--script",
+        "src/make.py",
+        "--replaces",
+        "results/S01.csv",
+    ]
     # a replacement without a reason is refused: the record must explain itself
     assert run([*args, "--reason", " "]) == 1
     assert (tmp_path / "results" / "S01.csv").exists()
@@ -2679,18 +3444,58 @@ def test_data_replaces_archives_and_supersedes_with_a_reason(tmp_path, capsys):
     assert old["superseded"]["by"] == "results/S02.csv"
     # the old file cannot be registered as a new run after it was replaced
     (tmp_path / "results" / "S01.csv").write_text("x,y\n1,1\n")
-    assert run(["--root", root, "data", "add", "results/S01.csv",
-                "--script", "src/make.py"]) == 1
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "data",
+                "add",
+                "results/S01.csv",
+                "--script",
+                "src/make.py",
+            ]
+        )
+        == 1
+    )
 
 
 def test_side_projects_stay_out_of_the_main_board(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     run(["--root", root, "add", "task", "main step", "--id", "S01"])
-    assert run(["--root", root, "side", "add", "conference slides",
-                "--purpose", "10 min talk"]) == 0
-    assert run(["--root", root, "add", "task", "make slides", "--id", "SL1",
-                "--side", "conference-slides", "--subtask", "outline"]) == 0
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "side",
+                "add",
+                "conference slides",
+                "--purpose",
+                "10 min talk",
+            ]
+        )
+        == 0
+    )
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "add",
+                "task",
+                "make slides",
+                "--id",
+                "SL1",
+                "--side",
+                "conference-slides",
+                "--subtask",
+                "outline",
+            ]
+        )
+        == 0
+    )
     capsys.readouterr()
     # the main board: side task hidden, counted in one footer line
     assert run(["--root", root, "tasks", "--json"]) == 0
@@ -2709,7 +3514,9 @@ def test_side_projects_stay_out_of_the_main_board(tmp_path, capsys):
     sides = payload(capsys.readouterr().out, "[")
     assert sides[0]["tasks"]["total"] == 1
     # a task cannot point at a side that does not exist
-    assert run(["--root", root, "add", "task", "x", "--id", "X1", "--side", "nope"]) == 1
+    assert (
+        run(["--root", root, "add", "task", "x", "--id", "X1", "--side", "nope"]) == 1
+    )
     # the side never moves the main phase gate: S01 is still the only main task
     assert run(["--root", root, "status", "--json"]) == 0
     assert payload(capsys.readouterr().out, "{")["summary"]["total"] == 1
@@ -2731,8 +3538,19 @@ def test_data_hash_pins_the_script_and_datasheets(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     _result_fixture(tmp_path)  # data.csv, src/make.py, results/S01.csv
-    run(["--root", root, "data", "add", "results/S01.csv",
-         "--script", "src/make.py", "--from", "data.csv"])
+    run(
+        [
+            "--root",
+            root,
+            "data",
+            "add",
+            "results/S01.csv",
+            "--script",
+            "src/make.py",
+            "--from",
+            "data.csv",
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "data", "check", "--json"]) == 0
     capsys.readouterr()
@@ -2740,15 +3558,30 @@ def test_data_hash_pins_the_script_and_datasheets(tmp_path, capsys):
     (tmp_path / "src" / "make.py").write_text("print(2)\n")
     assert run(["--root", root, "data", "check", "--json"]) == 1
     report = payload(capsys.readouterr().out, "{")
-    assert any("script src/make.py changed since this result" in p
-               for p in report["problems"])
+    assert any(
+        "script src/make.py changed since this result" in p for p in report["problems"]
+    )
     # the phase gate carries it too
     assert run(["--root", root, "tasks", "--json"]) == 0
     gate = payload(capsys.readouterr().out, "{")["gate"]
     assert any("data provenance" in p and "script" in p for p in gate["problems"])
     # re-registering the same result pins the current script/datasheet state
-    assert run(["--root", root, "data", "add", "results/S01.csv",
-                "--script", "src/make.py", "--from", "data.csv"]) == 0
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "data",
+                "add",
+                "results/S01.csv",
+                "--script",
+                "src/make.py",
+                "--from",
+                "data.csv",
+            ]
+        )
+        == 0
+    )
     # then a datasheet edit is caught in its own right
     (tmp_path / "data.csv").write_text("x,y\n9,9\n")
     capsys.readouterr()
@@ -2764,8 +3597,19 @@ def test_data_recheck_reuses_recorded_hashes(tmp_path, monkeypatch):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     _result_fixture(tmp_path)
-    run(["--root", root, "data", "add", "results/S01.csv",
-         "--script", "src/make.py", "--from", "data.csv"])
+    run(
+        [
+            "--root",
+            root,
+            "data",
+            "add",
+            "results/S01.csv",
+            "--script",
+            "src/make.py",
+            "--from",
+            "data.csv",
+        ]
+    )
     calls = []
     real_sha = data_mod._sha
 
@@ -2787,8 +3631,20 @@ def test_data_drop_retires_a_wrong_result_with_its_reason(tmp_path, capsys):
     # a drop without a reason would lose why it happened
     assert run(["--root", root, "data", "drop", "results/S01.csv"]) == 1
     assert (tmp_path / "results" / "S01.csv").exists()
-    assert run(["--root", root, "data", "drop", "results/S01.csv",
-                "--reason", "wrong integrator"]) == 0
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "data",
+                "drop",
+                "results/S01.csv",
+                "--reason",
+                "wrong integrator",
+            ]
+        )
+        == 0
+    )
     assert not (tmp_path / "results" / "S01.csv").exists()
     assert list((tmp_path / ".rh" / ".bak").glob("*/S01.csv"))
     assert run(["--root", root, "data", "check", "--json"]) == 0
@@ -2799,15 +3655,29 @@ def test_data_drop_retires_a_wrong_result_with_its_reason(tmp_path, capsys):
     assert old["superseded"]["by"] == ""
     # a dropped path is retired, never silently re-registered
     (tmp_path / "results" / "S01.csv").write_text("x,y\n1,1\n")
-    assert run(["--root", root, "data", "add", "results/S01.csv",
-                "--script", "src/make.py"]) == 1
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "data",
+                "add",
+                "results/S01.csv",
+                "--script",
+                "src/make.py",
+            ]
+        )
+        == 1
+    )
 
 
 def test_verify_refuses_an_unregistered_or_superseded_result(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     (tmp_path / "results" / "S01.csv").write_text("gain\n0.42\n")
-    _manuscript(tmp_path, "## Results\n\nThe gain was 0.42.\nevidence: results/S01.csv\n")
+    _manuscript(
+        tmp_path, "## Results\n\nThe gain was 0.42.\nevidence: results/S01.csv\n"
+    )
     capsys.readouterr()
     assert run(["--root", root, "verify", "--json"]) == 1
     types = [f["type"] for f in payload(capsys.readouterr().out, "{")["findings"]]
@@ -2821,17 +3691,39 @@ def test_verify_refuses_an_unregistered_or_superseded_result(tmp_path, capsys):
         f["type"] for f in payload(capsys.readouterr().out, "{")["findings"]
     ]
     # re-pin the current script, then retire the result while a copy is still on disk
-    run(["--root", root, "data", "add", "results/S01.csv",
-         "--script", "src/make_fixture.py"])
+    run(
+        [
+            "--root",
+            root,
+            "data",
+            "add",
+            "results/S01.csv",
+            "--script",
+            "src/make_fixture.py",
+        ]
+    )
     (tmp_path / "results" / "S02.csv").write_text("gain\n0.42\n")
-    run(["--root", root, "data", "add", "results/S02.csv", "--script",
-         "src/make_fixture.py", "--replaces", "results/S01.csv",
-         "--reason", "integration fixed"])
+    run(
+        [
+            "--root",
+            root,
+            "data",
+            "add",
+            "results/S02.csv",
+            "--script",
+            "src/make_fixture.py",
+            "--replaces",
+            "results/S01.csv",
+            "--reason",
+            "integration fixed",
+        ]
+    )
     (tmp_path / "results" / "S01.csv").write_text("gain\n0.42\n")  # a stray copy
     capsys.readouterr()
     assert run(["--root", root, "verify", "--json"]) == 1
     finding = next(
-        f for f in payload(capsys.readouterr().out, "{")["findings"]
+        f
+        for f in payload(capsys.readouterr().out, "{")["findings"]
         if f["type"] == "superseded-result"
     )
     assert "integration fixed" in finding["message"]
@@ -2857,16 +3749,26 @@ def test_role_contract_marker_and_doctor_warning(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     assert agents.CONTRACT_MARK in agents.default_content("researcher")
-    assert agents.CONTRACT_MARK in agents.read_role(tmp_path, "researcher")
-    run(["--root", root, "env", "set", "agents.shell=sh",
-         "agents.commands.researcher=sh --model {model} --system-prompt-file {agent_file} --prompt-file {prompt_file}"])
+    assert agents.CONTRACT_MARK in (agents.read_role(tmp_path, "researcher") or "")
+    run(
+        [
+            "--root",
+            root,
+            "env",
+            "set",
+            "agents.shell=sh",
+            "agents.commands.researcher=sh --model {model} --system-prompt-file {agent_file} --prompt-file {prompt_file}",
+        ]
+    )
     capsys.readouterr()
     assert run(["--root", root, "doctor", "--json"]) == 0
     checks = {c["id"]: c for c in payload(capsys.readouterr().out, "{")["checks"]}
     assert checks["role-contract"]["warn"] is False
     # a tailored file from an older rh keeps running, but doctor says it is stale
     role = tmp_path / ".rh" / "agents" / "researcher.md"
-    role.write_text(role.read_text().replace(agents.CONTRACT_MARK, "contract: rh 0.0.1"))
+    role.write_text(
+        role.read_text().replace(agents.CONTRACT_MARK, "contract: rh 0.0.1")
+    )
     assert run(["--root", root, "doctor", "--json"]) == 0
     checks = {c["id"]: c for c in payload(capsys.readouterr().out, "{")["checks"]}
     assert checks["role-contract"]["warn"] is True
@@ -2877,7 +3779,9 @@ def test_status_and_side_list_show_side_progress(tmp_path, capsys):
     root = str(tmp_path)
     run(["--root", root, "init", "--non-interactive"])
     run(["--root", root, "side", "add", "talk deck"])
-    run(["--root", root, "add", "task", "outline", "--id", "SL1", "--side", "talk-deck"])
+    run(
+        ["--root", root, "add", "task", "outline", "--id", "SL1", "--side", "talk-deck"]
+    )
     capsys.readouterr()
     assert run(["--root", root, "status", "--json"]) == 0
     status = payload(capsys.readouterr().out, "{")
@@ -2907,8 +3811,20 @@ def test_data_pins_upgrade_an_old_record(tmp_path, capsys):
     assert run(["--root", root, "data", "check", "--json"]) == 1
     problems = payload(capsys.readouterr().out, "{")["problems"]
     assert any("script hash not pinned" in p and "rh data add" in p for p in problems)
-    assert run(["--root", root, "data", "add", "results/S01.csv",
-                "--script", "src/make.py"]) == 0
+    assert (
+        run(
+            [
+                "--root",
+                root,
+                "data",
+                "add",
+                "results/S01.csv",
+                "--script",
+                "src/make.py",
+            ]
+        )
+        == 0
+    )
     assert run(["--root", root, "data", "check", "--json"]) == 0
 
 
@@ -2989,7 +3905,9 @@ def test_verify_falls_back_to_an_existing_markdown_source(tmp_path, capsys):
     (tmp_path / "results" / "S01.csv").write_text("gain\n0.42\n")
     _register_result(tmp_path)
     run(["--root", root, "env", "set", "project.manuscript=typst"])
-    _manuscript(tmp_path, "## Results\n\nThe gain was 0.42.\nevidence: results/S01.csv\n")
+    _manuscript(
+        tmp_path, "## Results\n\nThe gain was 0.42.\nevidence: results/S01.csv\n"
+    )
     capsys.readouterr()
     assert run(["--root", root, "verify", "--strict", "--json"]) == 0
     assert payload(capsys.readouterr().out, "{")["format"] == "markdown"

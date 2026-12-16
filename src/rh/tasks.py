@@ -8,8 +8,10 @@ idle | working | complete | cancelled. PLAN.md steps are mirrored here so
 the task is deliberately dropped. It counts as *resolved* (progress bar) but
 never as done.
 """
+
 from __future__ import annotations
 
+import builtins
 import json
 import re
 import uuid
@@ -19,6 +21,7 @@ from pathlib import Path
 from . import paths
 
 TASK_STATES = ("idle", "working", "complete", "cancelled")
+RESOLVED_STATES = ("complete", "cancelled")
 PHASES = [
     (0, "CONFIG"),
     (1, "INTAKE"),
@@ -40,6 +43,28 @@ def now_iso() -> str:
 def phase_name(phase: int) -> str:
     name = dict(PHASES).get(phase, "?")
     return f"{phase} {name}"
+
+
+def unresolved_subtasks(task: dict) -> list[dict]:
+    return [
+        s for s in task.get("subtasks") or [] if s.get("state") not in RESOLVED_STATES
+    ]
+
+
+def task_state(task: dict) -> str:
+    """Effective state: a parent is complete only when its subtasks are resolved.
+
+    Old boards may carry a parent marked complete with idle subtasks; progress,
+    display and preflight treat that parent as unfinished until they are done.
+    """
+    state = task.get("state", "idle")
+    if state == "complete" and unresolved_subtasks(task):
+        return (
+            "working"
+            if any(s.get("state") == "working" for s in task.get("subtasks") or [])
+            else "idle"
+        )
+    return state
 
 
 class TaskStore:
@@ -71,7 +96,9 @@ class TaskStore:
             tasks = data.get("tasks", [])
             if not isinstance(tasks, list):
                 problem = "has a `tasks` value that is not a list"
-            elif any(not isinstance(t, dict) or not str(t.get("id") or "") for t in tasks):
+            elif any(
+                not isinstance(t, dict) or not str(t.get("id") or "") for t in tasks
+            ):
                 problem = "has a task without an `id`"
             elif len({t["id"] for t in tasks}) != len(tasks):
                 problem = "has two tasks with the same `id`"
@@ -83,6 +110,7 @@ class TaskStore:
                 )
             self.corrupt = True
             return empty
+        assert isinstance(data, dict)
         data.setdefault("tasks", [])
         if "project_slug" in data:  # renamed in 0.2
             data.setdefault("project_name", data.pop("project_slug"))
@@ -109,11 +137,11 @@ class TaskStore:
         state: str = "idle",
         deliverable: str = "",
         verify: str = "",
-        depends_on: list[str] | None = None,
+        depends_on: builtins.list[str] | None = None,
         risk: str = "",
         kind: str = "build",
         timebox: str = "",
-        subtasks: list[str] | None = None,
+        subtasks: builtins.list[str] | None = None,
         side: str = "",
     ) -> dict:
         data = self.load(strict=True)
@@ -137,7 +165,7 @@ class TaskStore:
             "timebox": timebox,
             "side": side,
             "subtasks": [
-                {"id": f"{task_id}.{i+1}", "title": s, "state": "idle"}
+                {"id": f"{task_id}.{i + 1}", "title": s, "state": "idle"}
                 for i, s in enumerate(subtasks or [])
             ],
             "created_at": now_iso(),
@@ -187,7 +215,9 @@ class TaskStore:
                 return t
             for st in t.get("subtasks", []):
                 if st["id"] == task_id:
-                    self._refuse_removal(tasks, task_id, {task_id}, st.get("state"), force)
+                    self._refuse_removal(
+                        tasks, task_id, {task_id}, st.get("state"), force
+                    )
                     t["subtasks"].remove(st)
                     self.save(data)
                     return {**st, "parent": t["id"], "subtask": True}
@@ -241,7 +271,9 @@ class TaskStore:
             )
         updates = {k: v for k, v in fields.items() if v is not None}
         if not updates:
-            raise ValueError("nothing to change — pass --deliverable/--verify/--owner/--title")
+            raise ValueError(
+                "nothing to change — pass --deliverable/--verify/--owner/--title"
+            )
         data = self.load(strict=True)
         for t in data["tasks"]:
             if t["id"] == task_id:
@@ -252,7 +284,9 @@ class TaskStore:
             for st in t.get("subtasks", []):
                 if st["id"] == task_id:
                     if set(updates) - {"title"}:
-                        raise ValueError(f"{task_id} is a subtask — only its title can change")
+                        raise ValueError(
+                            f"{task_id} is a subtask — only its title can change"
+                        )
                     st.update({k: str(v).strip() for k, v in updates.items()})
                     self.save(data)
                     return {**st, "parent": t["id"], "subtask": True}
@@ -265,6 +299,15 @@ class TaskStore:
         data = self.load(strict=True)
         for t in data["tasks"]:
             if t["id"] == task_id:
+                pending = unresolved_subtasks(t) if state == "complete" else []
+                if pending:
+                    listing = ", ".join(
+                        f"{s['id']} ({s.get('state', 'idle')})" for s in pending
+                    )
+                    raise ValueError(
+                        f"{task_id} has unfinished subtasks: {listing} — finish or cancel "
+                        "them before marking the parent complete"
+                    )
                 t["state"] = state
                 t["updated_at"] = now_iso()
                 self.save(data)
@@ -283,7 +326,7 @@ class TaskStore:
         state: str | None = None,
         side: str | None = None,
         include_sides: bool = False,
-    ) -> list[dict]:
+    ) -> builtins.list[dict]:
         """The board. Side-project tasks stay out unless asked for by name.
 
         A side project must never move the main progress bar, gate or preflight
@@ -298,7 +341,7 @@ class TaskStore:
         if phase is not None:
             out = [t for t in out if t["phase"] == phase]
         if state:
-            out = [t for t in out if t["state"] == state]
+            out = [t for t in out if task_state(t) == state]
         return out
 
     @paths.serialized
@@ -319,9 +362,10 @@ class TaskStore:
         else:
             tasks = [t for t in data["tasks"] if not t.get("side")]
         total = len(tasks)
-        complete = sum(1 for t in tasks if t["state"] == "complete")
-        working = sum(1 for t in tasks if t["state"] == "working")
-        cancelled = sum(1 for t in tasks if t["state"] == "cancelled")
+        states = [task_state(t) for t in tasks]
+        complete = sum(1 for s in states if s == "complete")
+        working = sum(1 for s in states if s == "working")
+        cancelled = sum(1 for s in states if s == "cancelled")
         subtasks_total = sum(len(t.get("subtasks", [])) for t in tasks)
         subtasks_complete = sum(
             1 for t in tasks for s in t.get("subtasks", []) if s["state"] == "complete"
@@ -350,9 +394,9 @@ PHASE_EXIT = {
     5: "STATUS.md describes reality (phase, step, blockers, history)",
     6: "plan steps checked, tests green, results/ reproduces from a clean run and `rh data check` passes (every result links its script and datasheet)",
     7: "zero open blocking questions from Critique — every numbered concern (`C01`…) has a "
-       "status, and the AI failure-mode checklist came back clean or the user called it",
+    "status, and the AI failure-mode checklist came back clean or the user called it",
     8: "every claim has an evidence line and `rh verify --strict` passes on the current bytes, "
-       "Critique signed off",
+    "Critique signed off",
     9: "all steps checked, close log written, handoff written, push question answered",
 }
 
@@ -365,7 +409,5 @@ def phase_exit(phase: int, user_plans: bool = False) -> str:
     approval rather than two planners plus the user.
     """
     if phase == 4 and user_plans:
-        return (
-            "PLAN.md: written by the user (no planner models configured) + user approval"
-        )
+        return "PLAN.md: written by the user (no planner models configured) + user approval"
     return PHASE_EXIT.get(phase, "")

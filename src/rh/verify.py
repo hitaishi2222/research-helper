@@ -20,16 +20,18 @@ A clean run records the digest of the bytes it checked (`.rh/verify.json`), so a
 pass is a statement about a document, not a mood: editing the source afterwards
 makes that pass stale, and `rh status` / `rh tasks` say so until it is re-run.
 """
+
 from __future__ import annotations
 
 import hashlib
 import json
 import re
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
 from . import config, data as data_mod, paths
 
-NUMBER = re.compile(r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
+NUMBER = re.compile(r"(?<![\w.])[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
 # The evidence line is prose in Markdown and a comment in the typeset sources:
 # `// evidence: ...` (Typst) or `% evidence: ...` (LaTeX).
 EVIDENCE = re.compile(
@@ -38,6 +40,21 @@ EVIDENCE = re.compile(
 # A typeset source may end the claim line with its comment: `0.42 // evidence: …`.
 EVIDENCE_INLINE = re.compile(r"(?://|%)\s*\**evidence\**\s*:\s*(.+)$", re.IGNORECASE)
 BRACKETED = re.compile(r"\[[^\]]*\]")
+# `(Fig. 6)` / `Figure 6` is a citation, not a measured value.
+CITATION = re.compile(
+    r"\b(?:fig(?:ure)?s?\.?|tables?|tab\.|eqs?\.?|equations?|sections?|sec\.)"
+    r"\s*\d+(?:\.\d+)?[a-zA-Z]?\b",
+    re.IGNORECASE,
+)
+TYPST_LAYOUT_CALL = re.compile(
+    r"(?<![\w])#?\b(?:text|box|block|v|h|pad|align|place|move|scale|rotate|"
+    r"columns|stack|grid|table|figure|image|set|show|let|import|include|outline|"
+    r"bibliography)\s*\("
+)
+LATEX_LAYOUT_CALL = re.compile(
+    r"\\(?:vspace|hspace|setlength|addtolength|fontsize|rule|scalebox|resizebox|"
+    r"parbox|makebox|raisebox|kern|vskip|hskip)\*?(?:\[[^\]]*\])?(?:\{[^{}]*\})+"
+)
 MAX_READ = 5_000_000  # shortcut: a bigger results file is read truncated, upgrade if that bites
 STAMP = "verify.json"
 
@@ -50,7 +67,9 @@ LATEX_HEADING = re.compile(
 # Structural blocks are not claims: preamble directives, figures, tables, includes.
 TYPST_DIRECTIVE = re.compile(r"^\s*#(?:set|show|import|include|let|define)\b")
 STRUCTURAL = {
-    "typst": re.compile(r"^(?:#(?:figure|image|table|align|grid|outline|bibliography)\b)"),
+    "typst": re.compile(
+        r"^(?:#(?:figure|image|table|align|grid|outline|bibliography)\b)"
+    ),
     "latex": re.compile(
         r"^(?:\\(?:begin|end|includegraphics|caption|label|usepackage|documentclass|"
         r"newcommand|setlength|geometry|centering|toprule|midrule|bottomrule|hline|"
@@ -88,7 +107,9 @@ def write_stamp(root: Path, result: dict) -> dict:
     }
     path = stamp_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     return record
 
 
@@ -236,7 +257,9 @@ def _segments(start: int, lines: list[str]):
 def _is_heading(lines: list[str], grammar: str = "markdown") -> bool:
     for line in lines:
         text = line.strip()
-        if not text or text.startswith("#"):
+        if not text:
+            continue
+        if grammar == "markdown" and text.startswith("#"):
             continue
         if grammar == "typst" and TYPST_HEADING.match(text):
             continue
@@ -246,20 +269,77 @@ def _is_heading(lines: list[str], grammar: str = "markdown") -> bool:
     return True
 
 
-def _structural(lines: list[str], grammar: str) -> bool:
-    """A figure/table/preamble block is not a prose claim."""
-    pattern = STRUCTURAL.get(grammar)
+def _layout_only(lines: list[str], grammar: str) -> bool:
+    """True when every non-blank line is setup/layout, with no prose to check."""
+    if grammar not in ("typst", "latex"):
+        return False
     for line in lines:
         text = line.strip()
         if not text:
             continue
-        return bool(pattern and pattern.match(text))
-    return False
+        if grammar == "typst" and TYPST_DIRECTIVE.match(text):
+            continue
+        if re.sub(r"[\s\[\](){}:;,.·—\-]", "", _strip_layout(text, grammar)):
+            return False
+    return True
 
 
-def numbers(text: str) -> list[str]:
-    """Numeric tokens in a claim, minus citation brackets and bare years."""
-    cleaned = BRACKETED.sub(" ", text)
+def _structural(lines: list[str], grammar: str) -> bool:
+    """A figure/table/preamble block is not a prose claim."""
+    pattern = STRUCTURAL.get(grammar)
+    first = next((line.strip() for line in lines if line.strip()), "")
+    if pattern and first and pattern.match(first):
+        return True
+    return _layout_only(lines, grammar)
+
+
+def _strip_typst_layout(text: str) -> str:
+    """Blank out layout/style calls (`#v(-0.35em)`, `text(size: 10.5pt)`) in claims."""
+    out: list[str] = []
+    pos = 0
+    for match in TYPST_LAYOUT_CALL.finditer(text):
+        start = match.start()
+        if start < pos:
+            continue
+        depth = 0
+        end = len(text)
+        for i in range(match.end() - 1, len(text)):
+            if text[i] == "(":
+                depth += 1
+            elif text[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    end = i + 1
+                    break
+        out.append(text[pos:start])
+        out.append(" ")
+        pos = end
+    out.append(text[pos:])
+    return "".join(out)
+
+
+def _strip_layout(text: str, grammar: str) -> str:
+    if grammar == "typst":
+        return _strip_typst_layout(text)
+    if grammar == "latex":
+        return LATEX_LAYOUT_CALL.sub(" ", text)
+    return text
+
+
+def _caption_text(text: str, grammar: str) -> str:
+    """The caption of a structural figure/table block, where the prose numbers live."""
+    if grammar == "typst":
+        found = re.search(r"caption\s*:\s*\[(.*?)\]", text, re.DOTALL)
+        return found.group(1) if found else text
+    if grammar == "latex":
+        found = re.search(r"\\caption\s*\{([^{}]*)\}", text, re.DOTALL)
+        return found.group(1) if found else text
+    return text
+
+
+def numbers(text: str, grammar: str = "markdown") -> list[str]:
+    """Numeric tokens in a claim, minus citations, layout calls and bare years."""
+    cleaned = CITATION.sub(" ", BRACKETED.sub(" ", _strip_layout(text, grammar)))
     out: list[str] = []
     for match in NUMBER.finditer(cleaned):
         token = match.group(0)
@@ -269,13 +349,49 @@ def numbers(text: str) -> list[str]:
     return out
 
 
-def _values(path: Path) -> set[float] | None:
-    """Every number in a cited file, by value; None when it cannot be read."""
+def _number_matches(token: str, found: set[float]) -> bool:
+    """Exact float match, or a half-up rounding match at the printed token's precision.
+
+    Integers stay exact (counts, rungs, thresholds); a printed decimal such as
+    `1.71` is carried by a full-precision source `1.705299...`.
+    """
     try:
-        with path.open("r", encoding="utf-8", errors="replace") as fh:
-            text = fh.read(MAX_READ)
+        value = Decimal(token)
+    except InvalidOperation:
+        return False
+    if "." not in token and "e" not in token.lower():
+        return float(token) in found
+    exponent = value.as_tuple().exponent
+    if not isinstance(exponent, int) or exponent >= 0:
+        return float(token) in found
+    try:
+        quantum = Decimal(1).scaleb(exponent)
+        target = value.quantize(quantum, rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        return float(token) in found
+    for raw in found:
+        try:
+            if Decimal(str(raw)).quantize(quantum, rounding=ROUND_HALF_UP) == target:
+                return True
+        except (InvalidOperation, ValueError):
+            continue
+    return False
+
+
+def _values(path: Path) -> set[float] | None:
+    """Every number in a cited file, by value; None when it cannot be read.
+
+    Binary files (PNG/PDF columns) carry no numeric evidence: scanning their
+    bytes with errors=replace would match random digits in compressed data.
+    """
+    try:
+        with path.open("rb") as fh:
+            raw = fh.read(MAX_READ)
     except OSError:
         return None
+    if b"\x00" in raw[:8192]:
+        return set()
+    text = raw.decode("utf-8", errors="replace")
     return {float(t) for t in NUMBER.findall(text)}
 
 
@@ -313,11 +429,15 @@ def check(root: Path) -> dict:
                 if cites and claims:
                     claims[-1]["cites"].extend(cites)
                 continue
-            if _is_heading(claim_lines, grammar) or _structural(claim_lines, grammar):
+            structural = _structural(claim_lines, grammar)
+            if _is_heading(claim_lines, grammar):
                 continue
-            claims.append(
-                {"line": line_no, "text": "\n".join(claim_lines), "cites": list(cites)}
-            )
+            if structural and not cites:
+                continue  # setup, not a claim; with an evidence line its caption is checked
+            claim_text = "\n".join(claim_lines)
+            if structural:
+                claim_text = _caption_text(claim_text, grammar)
+            claims.append({"line": line_no, "text": claim_text, "cites": list(cites)})
 
     store = data_mod.DataStore(root)
     registry = store.load()
@@ -358,7 +478,8 @@ def check(root: Path) -> dict:
                 continue  # never cite the manuscript itself
             if cite not in cache:
                 cache[cite] = _values(path) if path.is_file() else None
-            if cache[cite] is None:
+            values = cache[cite]
+            if values is None:
                 missing_any = True
                 findings.append(
                     {
@@ -403,11 +524,11 @@ def check(root: Path) -> dict:
                         "rule": 7,
                     }
                 )
-            found |= cache[cite]
+            found |= values
         if missing_any:
             continue  # one actionable finding beats one per number
-        for token in numbers(claim["text"]):
-            if float(token) not in found:
+        for token in numbers(claim["text"], grammar):
+            if not _number_matches(token, found):
                 findings.append(
                     {
                         "type": "unmatched-number",

@@ -9,6 +9,7 @@ Precedence: artifacts > STATUS.md > board and logs.
 
 It never writes: fixing a source stays the Orchestrator's own work.
 """
+
 from __future__ import annotations
 
 import re
@@ -16,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import agentstate, config, paths, statusmd
-from .tasks import TaskStore, phase_name
+from .tasks import TaskStore, phase_name, task_state
 
 PRECEDENCE = "artifacts > STATUS.md > board and logs"
 
@@ -113,9 +114,7 @@ def check(root: Path, env: dict | None = None) -> dict:
             why = "the artifacts support the board, not STATUS.md"
         else:
             fix = "both"
-            why = (
-                f"the artifacts support {phase_name(artifact_phase) if artifact_phase >= 0 else 'no phase yet'}"
-            )
+            why = f"the artifacts support {phase_name(artifact_phase) if artifact_phase >= 0 else 'no phase yet'}"
         add(
             "phase-disagreement",
             "error",
@@ -141,7 +140,7 @@ def check(root: Path, env: dict | None = None) -> dict:
     #    may predate the task itself. No mtime heuristics beyond declared files.
     undeclared: list[str] = []
     for task in store.list():
-        if task.get("state") != "complete":
+        if task_state(task) != "complete":
             continue
         declared = deliverable_paths(task.get("deliverable"))
         if not declared:
@@ -161,7 +160,11 @@ def check(root: Path, env: dict | None = None) -> dict:
                 continue
             # An agent report is written before `rh agent done`, by design; the
             # report is the evidence that the work finished, not a stale copy.
-            if str(deliverable).replace("\\", "/").startswith(f"{paths.RH_DIR}/reports/"):
+            if (
+                str(deliverable)
+                .replace("\\", "/")
+                .startswith(f"{paths.RH_DIR}/reports/")
+            ):
                 continue
             if owed is not None and path.stat().st_mtime < owed:
                 add(

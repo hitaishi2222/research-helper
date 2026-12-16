@@ -4,6 +4,7 @@ Two parsers, both tolerant of markdown emphasis (`phase: **6 IMPLEMENT**` is as
 valid as `phase: 6 IMPLEMENT`). The checklist and `rh preflight` share them so a
 file is never interpreted two ways.
 """
+
 from __future__ import annotations
 
 import re

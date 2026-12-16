@@ -12,6 +12,7 @@ Targets:
   log         -> .rh/logs/YYYY-MM-DD-HHMM-<role>-<title-token>.md
   task        -> .rh/tasks.json via TaskStore
 """
+
 from __future__ import annotations
 
 import re
@@ -51,7 +52,9 @@ def _doi_re(doi: str) -> re.Pattern:
     return re.compile(rf"doi[:\s]*{re.escape(clean)}", re.IGNORECASE)
 
 
-def append_under(artifact: Path, heading: str, body: str, *, use_doi: bool = False) -> str:
+def append_under(
+    artifact: Path, heading: str, body: str, *, use_doi: bool = False
+) -> str:
     """Append `body` under `heading` (or create it). Returns 'created'|'appended'."""
     artifact.parent.mkdir(parents=True, exist_ok=True)
     text = artifact.read_text(encoding="utf-8") if artifact.exists() else ""
@@ -60,10 +63,15 @@ def append_under(artifact: Path, heading: str, body: str, *, use_doi: bool = Fal
     block = body.strip("\n") + "\n"
     if m:
         # append at end of that section: before next ## heading or EOF
-        nxt = re.search(r"\n## ", text[m.end():])
+        nxt = re.search(r"\n## ", text[m.end() :])
         if nxt:
             insert_at = m.end() + nxt.start()
-            text = text[:insert_at].rstrip() + "\n\n" + block + text[insert_at:].lstrip("\n")
+            text = (
+                text[:insert_at].rstrip()
+                + "\n\n"
+                + block
+                + text[insert_at:].lstrip("\n")
+            )
         else:
             text = text.rstrip() + "\n\n" + block
         result = "appended"
@@ -77,7 +85,9 @@ def append_under(artifact: Path, heading: str, body: str, *, use_doi: bool = Fal
     return result
 
 
-def add_note(root: Path, heading_or_file: str, body: str, *, file: str | None = None) -> tuple[Path, str]:
+def add_note(
+    root: Path, heading_or_file: str, body: str, *, file: str | None = None
+) -> tuple[Path, str]:
     """Note: file defaults to kebab of heading; heading is the ## section."""
     name = file or f"{slugify(heading_or_file)}.md"
     target = paths.notes_dir(root) / name
@@ -94,9 +104,13 @@ def add_log(root: Path, role: str, title: str, body: str) -> Path:
     return target
 
 
-def add_text(root: Path, target_kind: str, heading_or_doi: str, body: str) -> tuple[Path, str]:
+def add_text(
+    root: Path, target_kind: str, heading_or_doi: str, body: str
+) -> tuple[Path, str]:
     if target_kind not in ADD_TARGETS or target_kind in ("note", "log", "task"):
-        raise ValueError(f"unknown add target {target_kind!r}; choices: {sorted(ADD_TARGETS)}")
+        raise ValueError(
+            f"unknown add target {target_kind!r}; choices: {sorted(ADD_TARGETS)}"
+        )
     artifact = paths.artifact_path(root, ADD_TARGETS[target_kind])
     if target_kind == "manuscript":
         # `rh add manuscript` means "the deliverable" — REPORT.md for a report,
@@ -106,8 +120,9 @@ def add_text(root: Path, target_kind: str, heading_or_doi: str, body: str) -> tu
         name = config.deliverable_filename(config.load_env(root))
         if name.endswith(".md"):
             artifact = paths.artifact_path(root, name)
-    use_doi = target_kind == "literature" and re.search(
-        r"\b10\.\d{4,9}/", heading_or_doi, re.IGNORECASE
-    ) is not None
+    use_doi = (
+        target_kind == "literature"
+        and re.search(r"\b10\.\d{4,9}/", heading_or_doi, re.IGNORECASE) is not None
+    )
     result = append_under(artifact, heading_or_doi, body, use_doi=use_doi)
     return artifact, result

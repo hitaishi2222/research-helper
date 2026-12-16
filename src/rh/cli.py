@@ -71,6 +71,7 @@ from . import sides as sides_mod
 from . import spawn as spawn_mod
 from . import tasks as tasks_mod
 
+
 def with_root(fn):
     def wrapper(args):
         root = paths.resolve_root(getattr(args, "root", None))
@@ -202,8 +203,12 @@ def cmd_init(args, root: Path):
                 stale = agents_mod.CONTRACT_MARK not in text
                 print(
                     f"  would keep role file {rf}"
-                    + ("  (older contract — `rh agent write "
-                       f"{rf.stem} --refresh-clauses` appends only the new clauses)" if stale else "")
+                    + (
+                        "  (older contract — `rh agent write "
+                        f"{rf.stem} --refresh-clauses` appends only the new clauses)"
+                        if stale
+                        else ""
+                    )
                 )
         existing_name = ""
         if env_file.exists():
@@ -257,9 +262,10 @@ def cmd_init(args, root: Path):
         if key == "harness":  # applied separately, below
             continue
         try:
-            config.set_nested(
-                env, key, config.coerce_value(val, config.schema_for(key)[1])
-            )
+            spec = config.schema_for(key)
+            if spec is None:
+                raise KeyError(key)
+            config.set_nested(env, key, config.coerce_value(val, spec[1]))
         except (KeyError, TypeError, IndexError, ValueError):
             print(
                 ui.colorize(
@@ -282,7 +288,9 @@ def cmd_init(args, root: Path):
     # An upgrade may repair a shipped launch command the user never edited; a
     # hand-written one is not a legacy template and is kept.
     harness = str((env.get("agents") or {}).get("cli") or "").strip().lower()
-    refreshed_commands = config.refresh_harness(env, harness) if force and harness else []
+    refreshed_commands = (
+        config.refresh_harness(env, harness) if force and harness else []
+    )
     config.save_env(root, env)
 
     # Default role files: every role gets a scaffold to tailor with the user.
@@ -347,7 +355,8 @@ def cmd_init(args, root: Path):
     else:
         print(f"  {ui.colorize('↷', ui.DIM)} kept existing role files in .rh/agents/")
         stale_roles = [
-            r for r in agents_mod.STARTER_ROLES
+            r
+            for r in agents_mod.STARTER_ROLES
             for text in (agents_mod.read_role(root, r) or "",)
             if text and agents_mod.CONTRACT_MARK not in text
         ]
@@ -501,10 +510,15 @@ def _init_questionnaire(args, root: Path) -> tuple[dict[str, str], list[str]]:
             "title": "What does phase 8 deliver?",
             "help": "the output kind — a talk is slides, not a manuscript; the format is set later",
             "options": [
-                (kind, f"{kind}  ({config.DELIVERABLE_STEMS.get(kind, 'configured file')})")
+                (
+                    kind,
+                    f"{kind}  ({config.DELIVERABLE_STEMS.get(kind, 'configured file')})",
+                )
                 for kind in config.DELIVERABLE_KINDS
             ],
-            "default": str((env.get("project") or {}).get("deliverable") or "manuscript"),
+            "default": str(
+                (env.get("project") or {}).get("deliverable") or "manuscript"
+            ),
         },
         {
             "key": "agents.count",
@@ -713,30 +727,56 @@ def cmd_env_show(args, root: Path):
     tools = [t for t in tools if isinstance(t, dict) and str(t.get("name", "")).strip()]
     if tools:
         print()
-        print(ui.colorize("Project environment (the software this project runs)", ui.DIM))
-        print(ui.table(
-            ["software", "version", "state", "what it is for"],
-            [[str(t.get("name", "")), str(t.get("version") or "—"),
-              _input_state(str(t.get("state") or "confirmed")),
-              str(t.get("note") or "")] for t in tools],
-        ))
+        print(
+            ui.colorize("Project environment (the software this project runs)", ui.DIM)
+        )
+        print(
+            ui.table(
+                ["software", "version", "state", "what it is for"],
+                [
+                    [
+                        str(t.get("name", "")),
+                        str(t.get("version") or "—"),
+                        _input_state(str(t.get("state") or "confirmed")),
+                        str(t.get("note") or ""),
+                    ]
+                    for t in tools
+                ],
+            )
+        )
     inputs = (env.get("project") or {}).get("inputs") or []
-    inputs = [i for i in inputs if isinstance(i, dict) and str(i.get("name", "")).strip()]
+    inputs = [
+        i for i in inputs if isinstance(i, dict) and str(i.get("name", "")).strip()
+    ]
     if inputs:
         assumed = config.assumed_inputs(env)
         print()
         print(
             ui.colorize(
-                "Project inputs (values a result multiplies — confirmed or assumed)", ui.DIM
+                "Project inputs (values a result multiplies — confirmed or assumed)",
+                ui.DIM,
             )
         )
-        print(ui.table(
-            ["input", "value", "state", "who / when", "note"],
-            [[str(i.get("name", "")), str(i.get("value") or "—"),
-              _input_state(str(i.get("state") or "")),
-              " · ".join(x for x in (str(i.get("who") or ""), str(i.get("when") or "")) if x) or "—",
-              str(i.get("note") or "")] for i in inputs],
-        ))
+        print(
+            ui.table(
+                ["input", "value", "state", "who / when", "note"],
+                [
+                    [
+                        str(i.get("name", "")),
+                        str(i.get("value") or "—"),
+                        _input_state(str(i.get("state") or "")),
+                        " · ".join(
+                            x
+                            for x in (str(i.get("who") or ""), str(i.get("when") or ""))
+                            if x
+                        )
+                        or "—",
+                        str(i.get("note") or ""),
+                    ]
+                    for i in inputs
+                ],
+            )
+        )
         if assumed:
             print(
                 ui.colorize(
@@ -747,11 +787,13 @@ def cmd_env_show(args, root: Path):
             )
     if config.user_plans(env):
         print()
-        print(ui.colorize(
-            "planners: none — the user is the planner "
-            "(phase 4 gate: user-authored PLAN.md + user approval)",
-            ui.DIM,
-        ))
+        print(
+            ui.colorize(
+                "planners: none — the user is the planner "
+                "(phase 4 gate: user-authored PLAN.md + user approval)",
+                ui.DIM,
+            )
+        )
     tail = config.environment_notes(root)
     if tail.strip():
         print()
@@ -1051,13 +1093,33 @@ def cmd_learn(args, root: Path):
         if action == "topics":
             rows = store.topics()
             if as_json:
-                ui.json_out(rows); return 0
+                ui.json_out(rows)
+                return 0
             print(ui.banner("Knowledge topics", f"db: {store.path}"))
             if not rows:
-                print(ui.colorize("No topics yet — `rh learn add mistake --topic <slug> ...`", ui.DIM))
+                print(
+                    ui.colorize(
+                        "No topics yet — `rh learn add mistake --topic <slug> ...`",
+                        ui.DIM,
+                    )
+                )
                 return 0
-            print(ui.table(["topic", "mistakes", "learnings", "instructions", "map", "open"],
-                           [[r["topic"], r["mistakes"], r["learnings"], r["instructions"], r["map"], r["open_map"]] for r in rows]))
+            print(
+                ui.table(
+                    ["topic", "mistakes", "learnings", "instructions", "map", "open"],
+                    [
+                        [
+                            r["topic"],
+                            r["mistakes"],
+                            r["learnings"],
+                            r["instructions"],
+                            r["map"],
+                            r["open_map"],
+                        ]
+                        for r in rows
+                    ],
+                )
+            )
             return 0
         if action == "search":
             # `rh learn search dark frame`: the words land in the kind/target slots.
@@ -1067,79 +1129,134 @@ def cmd_learn(args, root: Path):
             else:
                 query = " ".join(x for x in (kind, target) if x)
             if not query:
-                print("✗ rh learn search needs a query", file=sys.stderr); return 2
-            rows = store.search(query, topic=getattr(args, "topic", "") or "", kind=kind_filter)
+                print("✗ rh learn search needs a query", file=sys.stderr)
+                return 2
+            rows = store.search(
+                query, topic=getattr(args, "topic", "") or "", kind=kind_filter
+            )
             if as_json:
-                ui.json_out(rows); return 0
-            print(ui.banner(f"Knowledge: {query}", f"{len(rows)} hit(s) · db: {store.path}"))
+                ui.json_out(rows)
+                return 0
+            print(
+                ui.banner(
+                    f"Knowledge: {query}", f"{len(rows)} hit(s) · db: {store.path}"
+                )
+            )
             for e in rows:
-                _learn_block(e); print()
+                _learn_block(e)
+                print()
             return 0
-        if action in ("mistakes", "learnings", "instructions", "map") and kind not in ("step", "vary"):
-            rows = store.list_entries(action[:-1] if action != "map" else "map",
-                                      topic=getattr(args, "topic", "") or "",
-                                      include_retired=bool(getattr(args, "retired", False)),
-                                      open_only=bool(getattr(args, "open_only", False)))
+        if action in ("mistakes", "learnings", "instructions", "map") and kind not in (
+            "step",
+            "vary",
+        ):
+            rows = store.list_entries(
+                action[:-1] if action != "map" else "map",
+                topic=getattr(args, "topic", "") or "",
+                include_retired=bool(getattr(args, "retired", False)),
+                open_only=bool(getattr(args, "open_only", False)),
+            )
             if as_json:
-                ui.json_out(rows); return 0
-            label = {"mistakes": "Mistakes", "learnings": "Learnings", "instructions": "Instructions", "map": "Solution maps"}[action]
+                ui.json_out(rows)
+                return 0
+            label = {
+                "mistakes": "Mistakes",
+                "learnings": "Learnings",
+                "instructions": "Instructions",
+                "map": "Solution maps",
+            }[action]
             print(ui.banner(label, f"db: {store.path}"))
             if not rows:
-                print(ui.colorize("Nothing recorded — see `rh learn add ...`", ui.DIM)); return 0
+                print(ui.colorize("Nothing recorded — see `rh learn add ...`", ui.DIM))
+                return 0
             for e in rows:
-                _learn_block(e); print()
+                _learn_block(e)
+                print()
             return 0
         if action == "map" and kind in ("step", "vary"):
             if not target.isdigit():
-                print(f"✗ rh learn map {kind} needs a map id", file=sys.stderr); return 2
+                print(f"✗ rh learn map {kind} needs a map id", file=sys.stderr)
+                return 2
             if kind == "step":
                 steps = getattr(args, "step", None) or []
                 if not steps:
-                    print("✗ rh learn map step needs --step", file=sys.stderr); return 2
+                    print("✗ rh learn map step needs --step", file=sys.stderr)
+                    return 2
                 entry = store.get("map", int(target))
                 for s in steps:
                     entry = store.add_step(int(target), s)
             else:
-                whens, thens = getattr(args, "when", None) or [], getattr(args, "then", None) or []
+                whens, thens = (
+                    getattr(args, "when", None) or [],
+                    getattr(args, "then", None) or [],
+                )
                 if len(whens) != len(thens) or not whens:
-                    print("✗ rh learn map vary needs paired --when/--then", file=sys.stderr); return 2
+                    print(
+                        "✗ rh learn map vary needs paired --when/--then",
+                        file=sys.stderr,
+                    )
+                    return 2
                 entry = store.get("map", int(target))
                 for w, t in zip(whens, thens):
                     entry = store.add_variation(int(target), w, t)
             return emit(entry, "updated map")
         if action == "add":
             if kind == "map":
-                whens, thens = getattr(args, "when", None) or [], getattr(args, "then", None) or []
+                whens, thens = (
+                    getattr(args, "when", None) or [],
+                    getattr(args, "then", None) or [],
+                )
                 if len(whens) != len(thens):
-                    print("✗ --when/--then must come in pairs", file=sys.stderr); return 2
+                    print("✗ --when/--then must come in pairs", file=sys.stderr)
+                    return 2
                 result = store.add_map(
-                    getattr(args, "topic", "") or "", getattr(args, "problem", "") or "",
+                    getattr(args, "topic", "") or "",
+                    getattr(args, "problem", "") or "",
                     approach=getattr(args, "approach", "") or "",
                     steps=getattr(args, "step", None) or [],
                     variations=[{"when": w, "then": t} for w, t in zip(whens, thens)],
                     tags=getattr(args, "tag", None) or [],
-                    origin=getattr(args, "origin", "") or "")
+                    origin=getattr(args, "origin", "") or "",
+                )
                 notes(result)
                 return emit(result["entry"], "recorded")
             if kind not in knowledge_mod.ENTRY_KINDS:
-                print("✗ rh learn add needs mistake|learning|instruction|map", file=sys.stderr); return 2
+                print(
+                    "✗ rh learn add needs mistake|learning|instruction|map",
+                    file=sys.stderr,
+                )
+                return 2
             if not target:
-                print("✗ rh learn add needs a one-line title", file=sys.stderr); return 2
-            link_id = getattr(args, "learning", None) if kind == "mistake" else getattr(args, "mistake", None)
+                print("✗ rh learn add needs a one-line title", file=sys.stderr)
+                return 2
+            link_id = (
+                getattr(args, "learning", None)
+                if kind == "mistake"
+                else getattr(args, "mistake", None)
+            )
             result = store.add_entry(
-                kind, getattr(args, "topic", "") or "", target,
+                kind,
+                getattr(args, "topic", "") or "",
+                target,
                 getattr(args, "message", "") or "",
                 fix=getattr(args, "fix", "") or "" if kind == "mistake" else "",
                 tags=getattr(args, "tag", None) or [],
-                origin=getattr(args, "origin", "") or "", link_id=link_id)
+                origin=getattr(args, "origin", "") or "",
+                link_id=link_id,
+            )
             notes(result)
             return emit(result["entry"], "recorded")
         if action == "show":
             if kind not in knowledge_mod.KINDS or not target.isdigit():
-                print("✗ rh learn show <mistake|learning|instruction|map> <id>", file=sys.stderr); return 2
+                print(
+                    "✗ rh learn show <mistake|learning|instruction|map> <id>",
+                    file=sys.stderr,
+                )
+                return 2
             shown = store.show(kind, int(target))
             if as_json:
-                ui.json_out(shown); return 0
+                ui.json_out(shown)
+                return 0
             _learn_block(shown["entry"])
             for label, linked in shown["links"].items():
                 for e in linked:
@@ -1147,13 +1264,19 @@ def cmd_learn(args, root: Path):
             return 0
         if action == "edit":
             if kind not in knowledge_mod.KINDS or not target.isdigit():
-                print("✗ rh learn edit <mistake|learning|instruction|map> <id> ...", file=sys.stderr); return 2
+                print(
+                    "✗ rh learn edit <mistake|learning|instruction|map> <id> ...",
+                    file=sys.stderr,
+                )
+                return 2
             fields: dict = {}
             if kind == "map":
                 fields["problem"] = getattr(args, "problem", None) or None
                 fields["approach"] = getattr(args, "approach", None) or None
             else:
-                fields["title"] = target if False else (getattr(args, "new_title", None) or None)
+                fields["title"] = (
+                    target if False else (getattr(args, "new_title", None) or None)
+                )
                 fields["detail"] = getattr(args, "message", None) or None
                 if kind == "mistake":
                     fields["fix"] = getattr(args, "fix", None) or None
@@ -1166,14 +1289,31 @@ def cmd_learn(args, root: Path):
             return emit(result["entry"], "edited")
         if action == "retire":
             if kind not in knowledge_mod.KINDS or not target.isdigit():
-                print("✗ rh learn retire <mistake|learning|instruction|map> <id> --reason ...", file=sys.stderr); return 2
-            entry = store.retire(kind, int(target), getattr(args, "reason", "") or "",
-                                 superseded_by=getattr(args, "superseded_by", "") or "")
+                print(
+                    "✗ rh learn retire <mistake|learning|instruction|map> <id> --reason ...",
+                    file=sys.stderr,
+                )
+                return 2
+            entry = store.retire(
+                kind,
+                int(target),
+                getattr(args, "reason", "") or "",
+                superseded_by=getattr(args, "superseded_by", "") or "",
+            )
             return emit(entry, "retired")
-        print(ui.colorize("✗ rh learn {topics|search|add|mistakes|learnings|instructions|map|show|edit|retire}", ui.RED), file=sys.stderr)
+        print(
+            ui.colorize(
+                "✗ rh learn {topics|search|add|mistakes|learnings|instructions|map|show|edit|retire}",
+                ui.RED,
+            ),
+            file=sys.stderr,
+        )
         return 2
     except KeyError as exc:
-        print(ui.colorize(f"✗ {exc.args[0] if exc.args else exc}", ui.RED), file=sys.stderr)
+        print(
+            ui.colorize(f"✗ {exc.args[0] if exc.args else exc}", ui.RED),
+            file=sys.stderr,
+        )
         return 1
     except ValueError as exc:
         print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
@@ -1221,33 +1361,63 @@ def cmd_taste(args, root: Path):
         if action == "list":
             rows = store.list_tastes(topic=getattr(args, "topic", "") or "")
             if as_json:
-                ui.json_out(rows); return 0
+                ui.json_out(rows)
+                return 0
             print(ui.banner("Taste", f"{len(rows)} recorded · db: {store.path}"))
             if not rows:
-                print(ui.colorize('Nothing recorded — `rh taste add "<rule>" --topic <slug>`', ui.DIM)); return 0
+                print(
+                    ui.colorize(
+                        'Nothing recorded — `rh taste add "<rule>" --topic <slug>`',
+                        ui.DIM,
+                    )
+                )
+                return 0
             for e in rows:
-                _taste_block(e); print()
-            print(ui.colorize("Ask the user which of these apply here before using them — a taste is not an instruction.", ui.DIM))
+                _taste_block(e)
+                print()
+            print(
+                ui.colorize(
+                    "Ask the user which of these apply here before using them — a taste is not an instruction.",
+                    ui.DIM,
+                )
+            )
             return 0
         if action == "add":
             if not target:
-                print('✗ rh taste add needs its one-line rule, e.g. "Prefer pathlib over os.path"', file=sys.stderr); return 2
+                print(
+                    '✗ rh taste add needs its one-line rule, e.g. "Prefer pathlib over os.path"',
+                    file=sys.stderr,
+                )
+                return 2
             result = store.add_taste(
-                getattr(args, "topic", "") or "", target,
+                getattr(args, "topic", "") or "",
+                target,
                 why=getattr(args, "why", "") or "",
                 tags=getattr(args, "tag", None) or [],
-                origin=getattr(args, "origin", "") or "")
+                origin=getattr(args, "origin", "") or "",
+            )
             for w in result.get("warnings") or []:
-                print(ui.colorize(f"⚠ {w}", ui.YELLOW), file=sys.stderr if as_json else sys.stdout)
+                print(
+                    ui.colorize(f"⚠ {w}", ui.YELLOW),
+                    file=sys.stderr if as_json else sys.stdout,
+                )
             dup = result.get("duplicate")
             if dup:
-                print(ui.colorize(
-                    f"⚠ taste#{dup['id']} already records this in [{dup['rule']}] — kept both; delete the stale one if this replaces it",
-                    ui.YELLOW), file=sys.stderr if as_json else sys.stdout)
+                print(
+                    ui.colorize(
+                        f"⚠ taste#{dup['id']} already records this in [{dup['rule']}] — kept both; delete the stale one if this replaces it",
+                        ui.YELLOW,
+                    ),
+                    file=sys.stderr if as_json else sys.stdout,
+                )
             return emit(result["entry"], "recorded")
         if action == "edit":
             if not target.isdigit():
-                print("✗ rh taste edit <id> [--rule|--why|--topic|--tag|--from]", file=sys.stderr); return 2
+                print(
+                    "✗ rh taste edit <id> [--rule|--why|--topic|--tag|--from]",
+                    file=sys.stderr,
+                )
+                return 2
             fields = {
                 "rule": getattr(args, "rule", None) or None,
                 "why": getattr(args, "why", None) or None,
@@ -1258,16 +1428,23 @@ def cmd_taste(args, root: Path):
                 fields["tags"] = list(args.tag)
             result = store.edit_taste(int(target), **fields)
             for w in result.get("warnings") or []:
-                print(ui.colorize(f"⚠ {w}", ui.YELLOW), file=sys.stderr if as_json else sys.stdout)
+                print(
+                    ui.colorize(f"⚠ {w}", ui.YELLOW),
+                    file=sys.stderr if as_json else sys.stdout,
+                )
             return emit(result["entry"], "edited")
         if action == "delete":
             if not target.isdigit():
-                print("✗ rh taste delete <id> — `rh taste` lists ids", file=sys.stderr); return 2
+                print("✗ rh taste delete <id> — `rh taste` lists ids", file=sys.stderr)
+                return 2
             return emit(store.delete_taste(int(target)), "forgot")
         print(ui.colorize("✗ rh taste {list|add|edit|delete}", ui.RED), file=sys.stderr)
         return 2
     except KeyError as exc:
-        print(ui.colorize(f"✗ {exc.args[0] if exc.args else exc}", ui.RED), file=sys.stderr)
+        print(
+            ui.colorize(f"✗ {exc.args[0] if exc.args else exc}", ui.RED),
+            file=sys.stderr,
+        )
         return 1
     except ValueError as exc:
         print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
@@ -1277,7 +1454,9 @@ def cmd_taste(args, root: Path):
 @with_root
 def cmd_task_set(args, root: Path):
     store = tasks_mod.TaskStore(root)
-    fields = {k: v for k, v in (getattr(args, "fields", None) or {}).items() if v is not None}
+    fields = {
+        k: v for k, v in (getattr(args, "fields", None) or {}).items() if v is not None
+    }
     reason = str(getattr(args, "reason", "") or "")
     try:
         if fields and args.state:
@@ -1292,7 +1471,11 @@ def cmd_task_set(args, root: Path):
                 file=sys.stderr,
             )
             return 2
-        task = store.set_fields(args.id, **fields) if fields else store.set_state(args.id, args.state)
+        task = (
+            store.set_fields(args.id, **fields)
+            if fields
+            else store.set_state(args.id, args.state)
+        )
     except (KeyError, ValueError) as e:
         print(ui.colorize(f"✗ {e}", ui.RED), file=sys.stderr)
         return 1
@@ -1311,7 +1494,9 @@ def cmd_task_set(args, root: Path):
                 )
             )
     else:
-        print(f"{ui.state_label(args.state)} {task['id']} — {task.get('title', args.id)}")
+        print(
+            f"{ui.state_label(args.state)} {task['id']} — {task.get('title', args.id)}"
+        )
     return 0
 
 
@@ -1344,14 +1529,21 @@ def cmd_task_info(args, root: Path):
         return 0
     print(f"{ui.colorize(task['id'], ui.BOLD)}  {task['title']}")
     if task.get("subtask"):
-        print(
-            f"  subtask of {task['parent']} · {ui.state_label(task['state'])}"
-        )
+        print(f"  subtask of {task['parent']} · {ui.state_label(task['state'])}")
         return 0
     print(
         f"  {tasks_mod.phase_name(task['phase'])} · owner {task.get('owner') or '—'} · "
-        f"{ui.state_label(task['state'])}"
+        f"{ui.state_label(tasks_mod.task_state(task))}"
     )
+    if tasks_mod.task_state(task) != task["state"]:
+        n = len(tasks_mod.unresolved_subtasks(task))
+        print(
+            ui.colorize(
+                f"  ⚠ marked {task['state']} but {n} subtask(s) are unfinished — "
+                "the board counts it as unfinished",
+                ui.YELLOW,
+            )
+        )
     for key in ("side", "deliverable", "verify", "risk", "kind", "timebox"):
         if task.get(key):
             print(f"  {key.replace('_', ' ')}: {task[key]}")
@@ -1426,15 +1618,18 @@ def cmd_data(args, root: Path):
             )
             return 2
         if not getattr(args, "script", None):
-            print("✗ rh data add needs --script (the file that produced it)", file=sys.stderr)
+            print(
+                "✗ rh data add needs --script (the file that produced it)",
+                file=sys.stderr,
+            )
             return 2
         try:
             entry = store.add(
                 result,
                 script=args.script,
-                sources=getattr(args, "source", None) or [],
-                note=getattr(args, "note", "") or "",
-                task=getattr(args, "task", "") or "",
+                sources=getattr(args, "source", None),
+                note=getattr(args, "note", None),
+                task=getattr(args, "task", None),
                 replaces=getattr(args, "replaces", "") or "",
                 reason=getattr(args, "reason", "") or "",
                 reattest=bool(getattr(args, "reattest", False)),
@@ -1454,16 +1649,30 @@ def cmd_data(args, root: Path):
         print(
             ui.colorize(f"✓ registered {entry['result']}", ui.GREEN)
             + f" · script {entry.get('script')}"
-            + (f" · datasheet {', '.join(entry.get('sources') or [])}" if entry.get("sources") else "")
+            + (
+                f" · datasheet {', '.join(entry.get('sources') or [])}"
+                if entry.get("sources")
+                else ""
+            )
         )
         if getattr(args, "replaces", None):
-            print(
-                ui.colorize(
-                    f"  superseded {args.replaces}: archived to .rh/.bak/ and removed "
-                    "from results/",
-                    ui.DIM,
-                )
+            old_entry = next(
+                (
+                    e
+                    for e in store.load()["entries"]
+                    if e.get("result")
+                    == data_mod._rel(root, data_mod._abs(root, args.replaces))
+                    and e.get("state") == "superseded"
+                ),
+                None,
             )
+            archive = ((old_entry or {}).get("superseded") or {}).get("archive", "")
+            detail = (
+                f"archived to {archive} and removed from results/"
+                if archive
+                else "file was already missing on disk; record retired"
+            )
+            print(ui.colorize(f"  superseded {args.replaces}: {detail}", ui.DIM))
         return 0
     if action == "drop":
         result = getattr(args, "result", None)
@@ -1478,9 +1687,15 @@ def cmd_data(args, root: Path):
         if as_json:
             ui.json_out(entry)
             return 0
+        archive = entry["superseded"].get("archive", "")
+        where = (
+            f"archived to {archive}"
+            if archive
+            else "file was already missing on disk; record retired"
+        )
         print(
             ui.colorize(f"✓ retired {entry['result']}", ui.GREEN)
-            + f" — archived to {entry['superseded']['archive']}, reason kept in .rh/data.json"
+            + f" — {where}, reason kept in .rh/data.json"
         )
         return 0
     if action == "check":
@@ -1518,7 +1733,9 @@ def cmd_data(args, root: Path):
             )
         print()
         if report["ok"]:
-            print(ui.colorize("✓ every result links its script and datasheet", ui.GREEN))
+            print(
+                ui.colorize("✓ every result links its script and datasheet", ui.GREEN)
+            )
         else:
             print(
                 ui.colorize(
@@ -1583,8 +1800,8 @@ def cmd_side(args, root: Path):
         items = board.list(side=key)
         return {
             "total": len(items),
-            "complete": sum(1 for t in items if t["state"] == "complete"),
-            "working": sum(1 for t in items if t["state"] == "working"),
+            "complete": sum(1 for t in items if tasks_mod.task_state(t) == "complete"),
+            "working": sum(1 for t in items if tasks_mod.task_state(t) == "working"),
         }
 
     def emit(side: dict) -> None:
@@ -1605,7 +1822,10 @@ def cmd_side(args, root: Path):
     if action == "add":
         name = getattr(args, "name", None)
         if not name:
-            print('✗ rh side add needs a name, e.g. rh side add "conference slides"', file=sys.stderr)
+            print(
+                '✗ rh side add needs a name, e.g. rh side add "conference slides"',
+                file=sys.stderr,
+            )
             return 2
         try:
             side = store.add(
@@ -1640,7 +1860,10 @@ def cmd_side(args, root: Path):
             return 2
         side = store.find(name)
         if side is None:
-            print(ui.colorize(f"✗ no side project {name!r} — `rh side`", ui.RED), file=sys.stderr)
+            print(
+                ui.colorize(f"✗ no side project {name!r} — `rh side`", ui.RED),
+                file=sys.stderr,
+            )
             return 1
         if as_json:
             ui.json_out({**side, "tasks": board.list(side=side["key"])})
@@ -1648,7 +1871,12 @@ def cmd_side(args, root: Path):
         emit(side)
         items = board.list(side=side["key"])
         if not items:
-            print(ui.colorize("  no tasks yet — `rh add task \"...\" --side " + side["key"] + "`", ui.DIM))
+            print(
+                ui.colorize(
+                    '  no tasks yet — `rh add task "..." --side ' + side["key"] + "`",
+                    ui.DIM,
+                )
+            )
             return 0
         print()
         rows = []
@@ -1656,23 +1884,35 @@ def cmd_side(args, root: Path):
             rows.append([t["id"], ui.state_label(t["state"]), (t["title"] or "")[:48]])
             for st in t.get("subtasks") or []:
                 rows.append(
-                    [f"  ↳ {st['id']}", ui.state_label(st["state"]), ui.colorize(f"  {st['title']}"[:50], ui.DIM)]
+                    [
+                        f"  ↳ {st['id']}",
+                        ui.state_label(st["state"]),
+                        ui.colorize(f"  {st['title']}"[:50], ui.DIM),
+                    ]
                 )
         print(ui.table(["id", "state", "title"], rows))
         return 0
     if action != "ls":
-        print(ui.colorize("✗ rh side {add|ls|show|set} — pick one", ui.RED), file=sys.stderr)
+        print(
+            ui.colorize("✗ rh side {add|ls|show|set} — pick one", ui.RED),
+            file=sys.stderr,
+        )
         return 2
     sides = store.list()
     if as_json:
         ui.json_out([{**s, "tasks": progress(s["key"])} for s in sides])
         return 0
-    print(ui.banner("Side projects", "tracked beside the main board — they never move its progress"))
+    print(
+        ui.banner(
+            "Side projects",
+            "tracked beside the main board — they never move its progress",
+        )
+    )
     if not sides:
         print(
             ui.colorize(
                 'None yet — `rh side add "conference slides" --purpose "10 min talk"`, '
-                "then `rh add task \"...\" --side conference-slides`.",
+                'then `rh add task "..." --side conference-slides`.',
                 ui.DIM,
             )
         )
@@ -1706,16 +1946,19 @@ def group_tasks(tasks):
     draft = [
         t
         for t in tasks
-        if t["state"] == "idle"
+        if tasks_mod.task_state(t) == "idle"
         and not any(s["state"] != "idle" for s in t.get("subtasks", []))
     ]
-    active = [t for t in tasks if t["state"] == "working"]
-    complete = [t for t in tasks if t["state"] == "complete"]
-    cancelled = [t for t in tasks if t["state"] == "cancelled"]
+    active = [t for t in tasks if tasks_mod.task_state(t) == "working"]
+    complete = [t for t in tasks if tasks_mod.task_state(t) == "complete"]
+    cancelled = [t for t in tasks if tasks_mod.task_state(t) == "cancelled"]
     remaining = [
         t
         for t in tasks
-        if t not in draft and t not in active and t not in complete and t not in cancelled
+        if t not in draft
+        and t not in active
+        and t not in complete
+        and t not in cancelled
     ]
     return {
         "draft": draft,
@@ -1780,7 +2023,9 @@ def cmd_tasks(args, root: Path):
         # An empty view is not an empty board: cancelled work still needs the
         # pointer to `-c`, which is the only way back to it.
         if getattr(args, "cancelled", False):
-            print(ui.colorize("No cancelled tasks — `rh tasks` shows the board.", ui.DIM))
+            print(
+                ui.colorize("No cancelled tasks — `rh tasks` shows the board.", ui.DIM)
+            )
         elif summary["cancelled"] and not getattr(args, "cancelled", False):
             print(
                 ui.colorize(
@@ -1799,7 +2044,8 @@ def cmd_tasks(args, root: Path):
         else:
             print(
                 ui.colorize(
-                    'No tasks yet — `rh add task "..."` (repeatable `--subtask`).', ui.DIM
+                    'No tasks yet — `rh add task "..."` (repeatable `--subtask`).',
+                    ui.DIM,
                 )
             )
         return 0
@@ -1807,10 +2053,15 @@ def cmd_tasks(args, root: Path):
     # and a task's subtasks sit indented directly under it
     rows = []
     for t in tasks:
+        state = tasks_mod.task_state(t)
+        flag = ""
+        if state != t["state"]:
+            n = len(tasks_mod.unresolved_subtasks(t))
+            flag = f" ⚠ {n} subtask{'s' if n != 1 else ''} unfinished"
         rows.append(
             [
                 t["id"],
-                ui.state_label(t["state"]),
+                ui.state_label(state) + ui.colorize(flag, ui.YELLOW),
                 tasks_mod.phase_name(t["phase"]),
                 (t["title"] or "")[:42],
             ]
@@ -1859,8 +2110,12 @@ def _side_progress(store: tasks_mod.TaskStore) -> list[dict]:
                 **side,
                 "tasks": {
                     "total": len(items),
-                    "complete": sum(1 for t in items if t["state"] == "complete"),
-                    "working": sum(1 for t in items if t["state"] == "working"),
+                    "complete": sum(
+                        1 for t in items if tasks_mod.task_state(t) == "complete"
+                    ),
+                    "working": sum(
+                        1 for t in items if tasks_mod.task_state(t) == "working"
+                    ),
                 },
             }
         )
@@ -1941,13 +2196,16 @@ def cmd_status(args, root: Path):
     if not by_phase:
         print(
             ui.colorize(
-                "No tasks — create them from PLAN.md with `rh add task` (see `rh info PLAN.md`).", ui.DIM
+                "No tasks — create them from PLAN.md with `rh add task` (see `rh info PLAN.md`).",
+                ui.DIM,
             )
         )
     elif len(by_phase) == 1:
         # one phase means a per-phase bar would just repeat the line above
         only = next(iter(by_phase))
-        working = [t["id"] for t in by_phase[only] if t["state"] == "working"]
+        working = [
+            t["id"] for t in by_phase[only] if tasks_mod.task_state(t) == "working"
+        ]
         now = f" · working: {', '.join(working)}" if working else ""
         print(
             ui.colorize(
@@ -1961,9 +2219,13 @@ def cmd_status(args, root: Path):
             phase_tasks = by_phase[phase]
             # cancelled counts as resolved here, same as the overall bar
             done = sum(
-                1 for t in phase_tasks if t["state"] in ("complete", "cancelled")
+                1
+                for t in phase_tasks
+                if tasks_mod.task_state(t) in ("complete", "cancelled")
             )
-            working = [t["id"] for t in phase_tasks if t["state"] == "working"]
+            working = [
+                t["id"] for t in phase_tasks if tasks_mod.task_state(t) == "working"
+            ]
             bar_pct = round(100 * done / len(phase_tasks)) if phase_tasks else 0
             now = f" · working: {', '.join(working)}" if working else ""
             print(
@@ -2001,6 +2263,8 @@ def cmd_workflow(args, root: Path):
         )
         if fresh and not force:
             return out, "up to date"
+        if src_file is None:
+            return None, "no workflow source"
         return workflow.export_drawio(root, src_file, fmt=fmt, out_name="workflow")
 
     def show_mermaid(src: str) -> tuple[str | None, str | None]:
@@ -2042,17 +2306,26 @@ def cmd_workflow(args, root: Path):
                 img, render_message = export(force=bool(args.png or args.svg))
                 rendered = str(img) if img else None
             data.update(
-                {"rendered": rendered, "render_message": render_message,
-                 "ascii_ok": False, "ascii_tool": None}
+                {
+                    "rendered": rendered,
+                    "render_message": render_message,
+                    "ascii_ok": False,
+                    "ascii_tool": None,
+                }
             )
         else:
             art, tool = show_mermaid(src_file.read_text(encoding="utf-8"))
             if (args.png or args.svg) and workflow.diagram_tools():
-                img, _ = workflow.render_image(root, src_file.read_text(encoding="utf-8"),
-                                               fmt=fmt, out_name="workflow")
+                img, _ = workflow.render_image(
+                    root,
+                    src_file.read_text(encoding="utf-8"),
+                    fmt=fmt,
+                    out_name="workflow",
+                )
                 rendered = str(img) if img else None
-            data.update({"rendered": rendered, "ascii_ok": art is not None,
-                         "ascii_tool": tool})
+            data.update(
+                {"rendered": rendered, "ascii_ok": art is not None, "ascii_tool": tool}
+            )
         ui.json_out(data)
         return 0
 
@@ -2065,8 +2338,12 @@ def cmd_workflow(args, root: Path):
             )
         )
         rows = [
-            ["drawio (draw.io png/svg)", "✓ installed" if drawio_ready else "—",
-             " | ".join(workflow.DRAWIO_BINS) + " — exports .rh/workflow.drawio to .rh/workflow.png"],
+            [
+                "drawio (draw.io png/svg)",
+                "✓ installed" if drawio_ready else "—",
+                " | ".join(workflow.DRAWIO_BINS)
+                + " — exports .rh/workflow.drawio to .rh/workflow.png",
+            ],
             ["built-in text", "always", "compact node/edge view from the .mmd"],
         ]
         for tool, spec in workflow.ASCII_TOOLS.items():
@@ -2112,7 +2389,12 @@ def cmd_workflow(args, root: Path):
                 ui.DIM,
             )
         )
-        print(ui.colorize("  it and exports the PNG; it never creates or overwrites the source.", ui.DIM))
+        print(
+            ui.colorize(
+                "  it and exports the PNG; it never creates or overwrites the source.",
+                ui.DIM,
+            )
+        )
         return 0
 
     if kind == "drawio":
@@ -2233,9 +2515,7 @@ def cmd_phase_set(args, root: Path):
         if args.phase is None:
             nxt = min(current + 1, 9)
             if nxt != current:
-                print(
-                    f"  next   → {tasks_mod.phase_name(nxt)}: {exit_gate(nxt)}"
-                )
+                print(f"  next   → {tasks_mod.phase_name(nxt)}: {exit_gate(nxt)}")
             print(
                 ui.colorize(
                     "  set it with `rh tasks phase N` (gated; --force records a waiver)",
@@ -2252,7 +2532,9 @@ def cmd_phase_set(args, root: Path):
         stale = config.verify_warnings(root) if args.phase >= 9 else []
         if unmet or stale:
             names = ", ".join(tasks_mod.phase_name(i) for i in unmet)
-            reason = f"unmet exit gates: {names}" if unmet else "the phase-8 gate is not met"
+            reason = (
+                f"unmet exit gates: {names}" if unmet else "the phase-8 gate is not met"
+            )
             print(
                 ui.colorize(
                     f"✗ refusing to enter {tasks_mod.phase_name(args.phase)} — {reason}",
@@ -2642,8 +2924,14 @@ def cmd_agent(args, root: Path):
     """`rh agent {list|info|write|status}` — the per-role agent files."""
     role = (getattr(args, "role", None) or "").strip().lower()
     if args.mode == "write" and getattr(args, "refresh_clauses", False):
-        roles = [role] if role else list(
-            agents_mod.list_roles(root) if paths.rh_dir(root).exists() else agents_mod.STARTER_ROLES
+        roles = (
+            [role]
+            if role
+            else list(
+                agents_mod.list_roles(root)
+                if paths.rh_dir(root).exists()
+                else agents_mod.STARTER_ROLES
+            )
         )
         report: dict[str, list[str]] = {}
         for r in roles:
@@ -2651,7 +2939,9 @@ def cmd_agent(args, root: Path):
             report[r] = added
             if not getattr(args, "json", False):
                 if added:
-                    print(ui.colorize(f"✓ {p} — {len(added)} change(s) applied", ui.GREEN))
+                    print(
+                        ui.colorize(f"✓ {p} — {len(added)} change(s) applied", ui.GREEN)
+                    )
                     for line in added:
                         print(ui.colorize(f"  + {line}", ui.DIM))
                 else:
@@ -2866,24 +3156,26 @@ def cmd_agent_status(args, root: Path):
         )
         return 0
     if rows:
-        print(ui.table(
-            ["agent", "state", "outcome", "report", "age"],
-            [
+        print(
+            ui.table(
+                ["agent", "state", "outcome", "report", "age"],
                 [
-                    str(r.get("name", "?")),
-                    ui.colorize(
-                        str(r.get("state", "")),
-                        ui.CYAN
-                        if r.get("state") == agentstate_mod.OPEN
-                        else ui.GREEN,
-                    ),
-                    str(r.get("outcome") or "—"),
-                    str(r.get("report") or "—"),
-                    _age(str(r.get("started") or "")),
-                ]
-                for r in rows
-            ],
-        ))
+                    [
+                        str(r.get("name", "?")),
+                        ui.colorize(
+                            str(r.get("state", "")),
+                            ui.CYAN
+                            if r.get("state") == agentstate_mod.OPEN
+                            else ui.GREEN,
+                        ),
+                        str(r.get("outcome") or "—"),
+                        str(r.get("report") or "—"),
+                        _age(str(r.get("started") or "")),
+                    ]
+                    for r in rows
+                ],
+            )
+        )
     if legacy:
         print()
         print(
@@ -2937,11 +3229,7 @@ def cmd_agent_done(args, root: Path):
         )
     )
     if note["sent"]:
-        print(
-            ui.colorize(
-                f"  ✓ Orchestrator notified via {note['via']}", ui.GREEN
-            )
-        )
+        print(ui.colorize(f"  ✓ Orchestrator notified via {note['via']}", ui.GREEN))
     else:
         print(
             ui.colorize(
@@ -2981,13 +3269,19 @@ def cmd_agent_wait(args, root: Path):
         return 0
     deadline = time.monotonic() + timeout if timeout > 0 else None
     while True:
-        still = [n for n in targets if (agentstate_mod.load(root, n) or {}).get("state") == agentstate_mod.OPEN]
+        still = [
+            n
+            for n in targets
+            if (agentstate_mod.load(root, n) or {}).get("state") == agentstate_mod.OPEN
+        ]
         if not still:
             break
         if deadline is not None and time.monotonic() >= deadline:
             break
         time.sleep(1)
-    records = [agentstate_mod.load(root, n) or {"name": n, "state": "missing"} for n in targets]
+    records = [
+        agentstate_mod.load(root, n) or {"name": n, "state": "missing"} for n in targets
+    ]
     still = [str(r["name"]) for r in records if r.get("state") == agentstate_mod.OPEN]
     if getattr(args, "json", False):
         ui.json_out({"waited": records, "open": still, "timed_out": bool(still)})
@@ -3000,9 +3294,7 @@ def cmd_agent_wait(args, root: Path):
         )
     if still:
         print(
-            ui.colorize(
-                f"✗ timed out — still open: {', '.join(still)}", ui.YELLOW
-            ),
+            ui.colorize(f"✗ timed out — still open: {', '.join(still)}", ui.YELLOW),
             file=sys.stderr,
         )
         return 1
@@ -3217,12 +3509,19 @@ def cmd_spawn(args, root: Path):
     # one brief and one identity). The brief itself reserves the name —
     # `derive_name` counts brief files as well as state files.
     with paths.locked(root):
-        agent_name = spawn_mod.derive_name(root, env, role, getattr(args, "name", None) or "")
+        agent_name = spawn_mod.derive_name(
+            root, env, role, getattr(args, "name", None) or ""
+        )
         brief = agentstate_mod.brief_path(root, agent_name)
         brief_rel = f"{paths.RH_DIR}/briefs/{agent_name}.md"
         report_rel = f"{paths.RH_DIR}/reports/{agent_name}.md"
         prompt = spawn_mod.build_role_prompt(
-            root, env, role, store, extra=extra, agent_name=agent_name,
+            root,
+            env,
+            role,
+            store,
+            extra=extra,
+            agent_name=agent_name,
             task_id=task["id"] if task else "",
         )
         if not getattr(args, "dry_run", False):  # --dry-run writes nothing
@@ -3230,13 +3529,20 @@ def cmd_spawn(args, root: Path):
             brief.write_text(prompt + "\n", encoding="utf-8")
             (paths.rh_dir(root) / "reports").mkdir(parents=True, exist_ok=True)
     if task is not None and not getattr(args, "dry_run", False):
-        # `rh spawn <role> --task <id>`: the task now delivers this report, not
-        # the closed agent's report path it may have carried.
-        try:
-            task = store.set_fields(task["id"], deliverable=report_rel)
-        except (KeyError, ValueError) as exc:
-            print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
-            return 1
+        # `rh spawn <role> --task <id>`: point an empty/report-only task at the
+        # new report, but never replace a real result/figure deliverable with a
+        # report (a blocked report must not satisfy a result task).
+        declared = preflight_mod.deliverable_paths(task.get("deliverable"))
+        report_only = not declared or all(
+            p.replace("\\", "/").startswith(f"{paths.RH_DIR}/reports/")
+            for p in declared
+        )
+        if report_only:
+            try:
+                task = store.set_fields(task["id"], deliverable=report_rel)
+            except (KeyError, ValueError) as exc:
+                print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
+                return 1
     # One line, so a long brief is never pasted (and never half-pasted) by hand:
     # the harness submits this itself, and the agent reads the file.
     launch = f"Read {brief_rel} and execute it."
@@ -3402,7 +3708,9 @@ def cmd_verify(args, root: Path):
     strict = bool(getattr(args, "strict", False))
     has_advisory = any(f["type"] == "no-evidence" for f in data["findings"])
     failed = (not data["ok"]) or (strict and has_advisory)
-    stale = data["stamp"] if data["stamp"] and not data["stamp"].get("current") else None
+    stale = (
+        data["stamp"] if data["stamp"] and not data["stamp"].get("current") else None
+    )
     # a clean run is the pass, and it records the bytes it read: the phase-8 gate
     # trusts a digest, never a recollection (rule 18)
     if not failed and not has_advisory and data["sha256"]:
@@ -3430,7 +3738,11 @@ def cmd_verify(args, root: Path):
         )
     )
     if not data["findings"]:
-        print(ui.colorize("✓ every claim is paired with a file that carries it.", ui.GREEN))
+        print(
+            ui.colorize(
+                "✓ every claim is paired with a file that carries it.", ui.GREEN
+            )
+        )
         print(ui.colorize(f"  recorded pass for {data['sha256'][:12]}", ui.DIM))
         return 0
     for f in data["findings"]:
@@ -3502,8 +3814,11 @@ def cmd_info(args, root: Path):
                 "file": key,
                 "path": str(path),
                 "exists": exists,
-                **({"kind": config.deliverable_kind(config.load_env(root))}
-                   if key == "DELIVERABLE" else {}),
+                **(
+                    {"kind": config.deliverable_kind(config.load_env(root))}
+                    if key == "DELIVERABLE"
+                    else {}
+                ),
                 **spec,
             }
         )
@@ -3641,14 +3956,21 @@ def _root(
     as_json: JsonOpt = False,
     version: Annotated[
         bool,
-        typer.Option("--version", is_eager=True, callback=_version_call,
-                     help="show the version and exit"),
+        typer.Option(
+            "--version",
+            is_eager=True,
+            callback=_version_call,
+            help="show the version and exit",
+        ),
     ] = False,
 ):
     _group_globals(ctx, root, as_json)
 
 
-@app.command("init", help="create .rh/ layout (non-destructive; --force/--clean archive first, --dry-run previews)")
+@app.command(
+    "init",
+    help="create .rh/ layout (non-destructive; --force/--clean archive first, --dry-run previews)",
+)
 def init(
     ctx: typer.Context,
     root: RootOpt = None,
@@ -3661,8 +3983,12 @@ def init(
     raise typer.Exit(
         cmd_init(
             _ns(
-                ctx, root, as_json,
-                clean=clean, force=force, dry_run=dry_run,
+                ctx,
+                root,
+                as_json,
+                clean=clean,
+                force=force,
+                dry_run=dry_run,
                 non_interactive=non_interactive,
             )
         )
@@ -3674,9 +4000,7 @@ app.add_typer(env_app, name="env")
 
 
 @env_app.callback()
-def env_root(
-    ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = False
-):
+def env_root(ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = False):
     _group_globals(ctx, root, as_json)
 
 
@@ -3703,7 +4027,12 @@ def env_set(
 @app.command("add", help="append under heading/DOI")
 def add(
     ctx: typer.Context,
-    target: Annotated[str, typer.Argument(help="note|literature|layout|gaps|problem|plan|status|manuscript|task|log")],
+    target: Annotated[
+        str,
+        typer.Argument(
+            help="note|literature|layout|gaps|problem|plan|status|manuscript|task|log"
+        ),
+    ],
     heading: Annotated[str, typer.Argument(help="heading or DOI")],
     message: Annotated[str | None, typer.Option("-m", "--message")] = None,
     file: Annotated[str | None, typer.Option("--file")] = None,
@@ -3730,11 +4059,24 @@ def add(
     raise typer.Exit(
         cmd_add(
             _ns(
-                ctx, root, as_json,
-                target=target, heading=heading, message=message, file=file,
-                role=role, title=title, id=task_id, phase=phase, owner=owner,
-                state=state, deliverable=deliverable, verify=verify,
-                depends_on=depends_on, kind=kind, subtask=subtask or [],
+                ctx,
+                root,
+                as_json,
+                target=target,
+                heading=heading,
+                message=message,
+                file=file,
+                role=role,
+                title=title,
+                id=task_id,
+                phase=phase,
+                owner=owner,
+                state=state,
+                deliverable=deliverable,
+                verify=verify,
+                depends_on=depends_on,
+                kind=kind,
+                subtask=subtask or [],
                 side=side,
             )
         )
@@ -3749,9 +4091,7 @@ def search(
     root: RootOpt = None,
     as_json: JsonOpt = False,
 ):
-    raise typer.Exit(
-        cmd_search(_ns(ctx, root, as_json, query=query, max=max_hits))
-    )
+    raise typer.Exit(cmd_search(_ns(ctx, root, as_json, query=query, max=max_hits)))
 
 
 tasks_app = typer.Typer(
@@ -3784,20 +4124,33 @@ def tasks_board(
     raise typer.Exit(
         cmd_tasks(
             _ns(
-                ctx, root, as_json,
-                phase=phase, state=state, cancelled=cancelled, side=side,
+                ctx,
+                root,
+                as_json,
+                phase=phase,
+                state=state,
+                cancelled=cancelled,
+                side=side,
             )
         )
     )
 
 
-@tasks_app.command("set", help="change a task's state, or correct its deliverable/verify/owner/title")
+@tasks_app.command(
+    "set", help="change a task's state, or correct its deliverable/verify/owner/title"
+)
 def tasks_set(
     ctx: typer.Context,
     task_id: Annotated[str, typer.Argument(metavar="ID")],
     state: Annotated[str | None, typer.Argument(metavar="[STATE]")] = None,
-    deliverable: Annotated[str | None, typer.Option("--deliverable", help="correct the declared deliverable path")] = None,
-    verify: Annotated[str | None, typer.Option("--verify", help="correct the verification command or check")] = None,
+    deliverable: Annotated[
+        str | None,
+        typer.Option("--deliverable", help="correct the declared deliverable path"),
+    ] = None,
+    verify: Annotated[
+        str | None,
+        typer.Option("--verify", help="correct the verification command or check"),
+    ] = None,
     owner: Annotated[str | None, typer.Option("--owner")] = None,
     title: Annotated[str | None, typer.Option("--title")] = None,
     risk: Annotated[str | None, typer.Option("--risk")] = None,
@@ -3805,20 +4158,39 @@ def tasks_set(
     kind: Annotated[str | None, typer.Option("--kind")] = None,
     reason: Annotated[
         str | None,
-        typer.Option("--reason", help="why the declared value was wrong (recorded in STATUS-ready form)"),
+        typer.Option(
+            "--reason",
+            help="why the declared value was wrong (recorded in STATUS-ready form)",
+        ),
     ] = None,
     root: RootOpt = None,
     as_json: JsonOpt = False,
 ):
     _pick(state, tasks_mod.TASK_STATES, "state")
-    fields = {k: v for k, v in (
-        ("deliverable", deliverable), ("verify", verify), ("owner", owner),
-        ("title", title), ("risk", risk), ("timebox", timebox), ("kind", kind),
-    ) if v is not None}
+    fields = {
+        k: v
+        for k, v in (
+            ("deliverable", deliverable),
+            ("verify", verify),
+            ("owner", owner),
+            ("title", title),
+            ("risk", risk),
+            ("timebox", timebox),
+            ("kind", kind),
+        )
+        if v is not None
+    }
     raise typer.Exit(
         cmd_task_set(
-            _ns(ctx, root, as_json, id=task_id, state=state, fields=fields,
-                reason=reason or "")
+            _ns(
+                ctx,
+                root,
+                as_json,
+                id=task_id,
+                state=state,
+                fields=fields,
+                reason=reason or "",
+            )
         )
     )
 
@@ -3844,9 +4216,7 @@ def tasks_rm(
     root: RootOpt = None,
     as_json: JsonOpt = False,
 ):
-    raise typer.Exit(
-        cmd_task_remove(_ns(ctx, root, as_json, id=task_id, force=force))
-    )
+    raise typer.Exit(cmd_task_remove(_ns(ctx, root, as_json, id=task_id, force=force)))
 
 
 @tasks_app.command("reorder", help="move a task before/after another in the same phase")
@@ -3872,7 +4242,10 @@ def tasks_phase(
         str | None, typer.Argument(metavar="[0-9]", help="phase to enter (gated)")
     ] = None,
     force: Annotated[
-        bool, typer.Option("--force", help="jump despite unmet gates (waiver goes in STATUS.md)")
+        bool,
+        typer.Option(
+            "--force", help="jump despite unmet gates (waiver goes in STATUS.md)"
+        ),
     ] = False,
     root: RootOpt = None,
     as_json: JsonOpt = False,
@@ -3881,8 +4254,11 @@ def tasks_phase(
     raise typer.Exit(
         cmd_phase_set(
             _ns(
-                ctx, root, as_json,
-                phase=int(phase) if phase is not None else None, force=force,
+                ctx,
+                root,
+                as_json,
+                phase=int(phase) if phase is not None else None,
+                force=force,
             )
         )
     )
@@ -3893,7 +4269,9 @@ def status(ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = False):
     raise typer.Exit(cmd_status(_ns(ctx, root, as_json)))
 
 
-@app.command("workflow", help="display the agent-authored .rh/workflow.drawio (or .mmd)")
+@app.command(
+    "workflow", help="display the agent-authored .rh/workflow.drawio (or .mmd)"
+)
 def workflow_cmd(
     ctx: typer.Context,
     tools: Annotated[bool, typer.Option("--tools")] = False,
@@ -3906,8 +4284,13 @@ def workflow_cmd(
     raise typer.Exit(
         cmd_workflow(
             _ns(
-                ctx, root, as_json,
-                tools=tools, png=png, svg=svg, no_render=no_render,
+                ctx,
+                root,
+                as_json,
+                tools=tools,
+                png=png,
+                svg=svg,
+                no_render=no_render,
             )
         )
     )
@@ -3918,7 +4301,9 @@ def describe(ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = False)
     raise typer.Exit(cmd_describe(_ns(ctx, root, as_json)))
 
 
-@app.command("resume", help="run the orchestrator here (model + thinking from .rh/env.json)")
+@app.command(
+    "resume", help="run the orchestrator here (model + thinking from .rh/env.json)"
+)
 def resume(
     ctx: typer.Context,
     cli: Annotated[str | None, typer.Option("--cli")] = None,
@@ -3931,18 +4316,27 @@ def resume(
     raise typer.Exit(
         cmd_resume(
             _ns(
-                ctx, root, as_json,
-                cli=cli, prompt=prompt, prompt_file=prompt_file, dry_run=dry_run,
+                ctx,
+                root,
+                as_json,
+                cli=cli,
+                prompt=prompt,
+                prompt_file=prompt_file,
+                dry_run=dry_run,
             )
         )
     )
 
 
-@app.command("spawn", help="open a role agent with the env.json command, or a shell terminal")
+@app.command(
+    "spawn", help="open a role agent with the env.json command, or a shell terminal"
+)
 def spawn(
     ctx: typer.Context,
     agent: Annotated[str, typer.Argument(help="role, or 'terminal' for a shell pane")],
-    text: Annotated[list[str] | None, typer.Argument(help="instructions, or the shell command")] = None,
+    text: Annotated[
+        list[str] | None, typer.Argument(help="instructions, or the shell command")
+    ] = None,
     prompt: Annotated[str | None, typer.Option("--prompt")] = None,
     prompt_file: Annotated[str | None, typer.Option("--prompt-file")] = None,
     inline: Annotated[bool, typer.Option("--inline")] = False,
@@ -3970,16 +4364,28 @@ def spawn(
     raise typer.Exit(
         cmd_spawn(
             _ns(
-                ctx, root, as_json,
-                agent=agent, text=text or [], prompt=prompt,
-                prompt_file=prompt_file, inline=inline, dry_run=dry_run,
-                split=split, force=force, name=agent_name, task=task,
+                ctx,
+                root,
+                as_json,
+                agent=agent,
+                text=text or [],
+                prompt=prompt,
+                prompt_file=prompt_file,
+                inline=inline,
+                dry_run=dry_run,
+                split=split,
+                force=force,
+                name=agent_name,
+                task=task,
             )
         )
     )
 
 
-@app.command("doctor", help="verify the binaries, shells, templates and role files env.json names")
+@app.command(
+    "doctor",
+    help="verify the binaries, shells, templates and role files env.json names",
+)
 def doctor(ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = False):
     raise typer.Exit(cmd_doctor(_ns(ctx, root, as_json)))
 
@@ -3992,9 +4398,7 @@ app.add_typer(agent_app, name="agent")
 
 
 @agent_app.callback()
-def agent_root(
-    ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = False
-):
+def agent_root(ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = False):
     _group_globals(ctx, root, as_json)
 
 
@@ -4013,10 +4417,15 @@ def agent_info(
     raise typer.Exit(cmd_agent(_ns(ctx, root, as_json, mode="info", role=role)))
 
 
-@agent_app.command("write", help="create missing role files (edited files are kept), or --refresh-clauses")
+@agent_app.command(
+    "write",
+    help="create missing role files (edited files are kept), or --refresh-clauses",
+)
 def agent_write(
     ctx: typer.Context,
-    role: Annotated[str | None, typer.Argument(help="one role, or every missing starter role")] = None,
+    role: Annotated[
+        str | None, typer.Argument(help="one role, or every missing starter role")
+    ] = None,
     refresh_clauses: Annotated[
         bool,
         typer.Option(
@@ -4029,21 +4438,33 @@ def agent_write(
 ):
     raise typer.Exit(
         cmd_agent(
-            _ns(ctx, root, as_json, mode="write", role=role,
-                refresh_clauses=refresh_clauses)
+            _ns(
+                ctx,
+                root,
+                as_json,
+                mode="write",
+                role=role,
+                refresh_clauses=refresh_clauses,
+            )
         )
     )
 
 
-@agent_app.command("status", help="per agent: open | done | blocked | failed | closed, plus its report")
+@agent_app.command(
+    "status", help="per agent: open | done | blocked | failed | closed, plus its report"
+)
 def agent_status(ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = False):
     raise typer.Exit(cmd_agent_status(_ns(ctx, root, as_json)))
 
 
-@agent_app.command("done", help="record an agent's completion; refuses without a report")
+@agent_app.command(
+    "done", help="record an agent's completion; refuses without a report"
+)
 def agent_done(
     ctx: typer.Context,
-    name: Annotated[str, typer.Argument(help="the agent name, e.g. rh-<project>-RES-1")],
+    name: Annotated[
+        str, typer.Argument(help="the agent name, e.g. rh-<project>-RES-1")
+    ],
     report: Annotated[
         str | None,
         typer.Option("--report", help="report path (default: .rh/reports/<name>.md)"),
@@ -4066,11 +4487,14 @@ def agent_done(
     )
 
 
-@agent_app.command("wait", help="block until the named agent, or every open agent, reports")
+@agent_app.command(
+    "wait", help="block until the named agent, or every open agent, reports"
+)
 def agent_wait(
     ctx: typer.Context,
     name: Annotated[
-        str | None, typer.Option("--name", help="wait for one agent instead of all open")
+        str | None,
+        typer.Option("--name", help="wait for one agent instead of all open"),
     ] = None,
     timeout: Annotated[
         int,
@@ -4084,7 +4508,9 @@ def agent_wait(
     )
 
 
-log_app = typer.Typer(help="`rh log tail [N]` — newest §7 event logs", no_args_is_help=False)
+log_app = typer.Typer(
+    help="`rh log tail [N]` — newest §7 event logs", no_args_is_help=False
+)
 app.add_typer(log_app, name="log")
 
 
@@ -4103,7 +4529,10 @@ def log_tail(
     raise typer.Exit(cmd_log_tail(_ns(ctx, root, as_json, n=n)))
 
 
-@app.command("handoff", help="show (or --clear) the next-session handoff written by the Orchestrator")
+@app.command(
+    "handoff",
+    help="show (or --clear) the next-session handoff written by the Orchestrator",
+)
 def handoff(
     ctx: typer.Context,
     clear: Annotated[bool, typer.Option("--clear")] = False,
@@ -4113,12 +4542,17 @@ def handoff(
     raise typer.Exit(cmd_handoff(_ns(ctx, root, as_json, clear=clear)))
 
 
-@app.command("checklist", help="recompute .rh/CHECKLIST.md from disk (manual ticks kept)")
+@app.command(
+    "checklist", help="recompute .rh/CHECKLIST.md from disk (manual ticks kept)"
+)
 def checklist_cmd(ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = False):
     raise typer.Exit(cmd_checklist(_ns(ctx, root, as_json)))
 
 
-@app.command("preflight", help="reconcile phase, STATUS.md and the board before you ask the user anything")
+@app.command(
+    "preflight",
+    help="reconcile phase, STATUS.md and the board before you ask the user anything",
+)
 def preflight(
     ctx: typer.Context,
     root: RootOpt = None,
@@ -4127,12 +4561,18 @@ def preflight(
     raise typer.Exit(cmd_preflight(_ns(ctx, root, as_json)))
 
 
-@app.command("verify", help="check every deliverable claim against the evidence it cites (rule 7)")
+@app.command(
+    "verify",
+    help="check every deliverable claim against the evidence it cites (rule 7)",
+)
 def verify(
     ctx: typer.Context,
     strict: Annotated[
         bool,
-        typer.Option("--strict", help="also fail on claims with no evidence line (the phase-8 gate)"),
+        typer.Option(
+            "--strict",
+            help="also fail on claims with no evidence line (the phase-8 gate)",
+        ),
     ] = False,
     root: RootOpt = None,
     as_json: JsonOpt = False,
@@ -4140,18 +4580,27 @@ def verify(
     raise typer.Exit(cmd_verify(_ns(ctx, root, as_json, strict=strict)))
 
 
-@app.command("data", help="every result's provenance: rh data add|check|drop|ls (--reattest keeps a changed script on record)")
+@app.command(
+    "data",
+    help="every result's provenance: rh data add|check|drop|ls (--reattest keeps a changed script on record)",
+)
 def data(
     ctx: typer.Context,
     action: Annotated[str, typer.Argument(help="add|check|drop|ls")] = "ls",
-    result: Annotated[str | None, typer.Argument(help="the result file, e.g. results/S07.csv")] = None,
-    script: Annotated[str | None, typer.Option("--script", help="the script that produced it")] = None,
+    result: Annotated[
+        str | None, typer.Argument(help="the result file, e.g. results/S07.csv")
+    ] = None,
+    script: Annotated[
+        str | None, typer.Option("--script", help="the script that produced it")
+    ] = None,
     source: Annotated[
         list[str] | None,
         typer.Option("--from", help="datasheet it read (csv/json); repeatable"),
     ] = None,
-    note: Annotated[str, typer.Option("--note")] = "",
-    task: Annotated[str, typer.Option("--task", help="board task id this result serves")] = "",
+    note: Annotated[str | None, typer.Option("--note")] = None,
+    task: Annotated[
+        str | None, typer.Option("--task", help="board task id this result serves")
+    ] = None,
     replaces: Annotated[
         str | None,
         typer.Option(
@@ -4168,7 +4617,10 @@ def data(
     ] = False,
     reason: Annotated[
         str,
-        typer.Option("--reason", help="why the replaced run is superseded, or what changed for --reattest"),
+        typer.Option(
+            "--reason",
+            help="why the replaced run is superseded, or what changed for --reattest",
+        ),
     ] = "",
     root: RootOpt = None,
     as_json: JsonOpt = False,
@@ -4177,9 +4629,17 @@ def data(
     raise typer.Exit(
         cmd_data(
             _ns(
-                ctx, root, as_json,
-                action=action, result=result, script=script, source=source or [],
-                note=note, task=task, replaces=replaces or "", reason=reason,
+                ctx,
+                root,
+                as_json,
+                action=action,
+                result=result,
+                script=script,
+                source=source,
+                note=note,
+                task=task,
+                replaces=replaces or "",
+                reason=reason,
                 reattest=reattest,
             )
         )
@@ -4191,7 +4651,9 @@ def side(
     ctx: typer.Context,
     action: Annotated[str, typer.Argument(help="add|ls|show|set")] = "ls",
     name: Annotated[str | None, typer.Argument(help="the side project")] = None,
-    value: Annotated[str | None, typer.Argument(help="active|paused|done|dropped (for `set`)")] = None,
+    value: Annotated[
+        str | None, typer.Argument(help="active|paused|done|dropped (for `set`)")
+    ] = None,
     purpose: Annotated[str, typer.Option("--purpose")] = "",
     note: Annotated[str, typer.Option("--note")] = "",
     root: RootOpt = None,
@@ -4203,58 +4665,179 @@ def side(
     raise typer.Exit(
         cmd_side(
             _ns(
-                ctx, root, as_json,
-                action=action, name=name, value=value, purpose=purpose, note=note,
+                ctx,
+                root,
+                as_json,
+                action=action,
+                name=name,
+                value=value,
+                purpose=purpose,
+                note=note,
             )
         )
     )
 
 
-@app.command("learn", help="global knowledge DB (mistakes/learnings/instructions/maps): rh learn topics|search|add|show|edit|retire|serve")
+@app.command(
+    "learn",
+    help="global knowledge DB (mistakes/learnings/instructions/maps): rh learn topics|search|add|show|edit|retire|serve",
+)
 def learn(
     ctx: typer.Context,
-    action: Annotated[str, typer.Argument(help="topics|search|add|mistakes|learnings|instructions|map|show|edit|retire|serve")] = "topics",
-    kind: Annotated[str | None, typer.Argument(help="mistake|learning|instruction|map (add/show/edit/retire), or step|vary for map")] = None,
-    target: Annotated[str | None, typer.Argument(help="title (add) | query (search) | id (show/edit/retire)")] = None,
-    topic: Annotated[str, typer.Option("--topic", help="domain slug, e.g. photonics; list with `rh learn topics`")] = "",
-    message: Annotated[str | None, typer.Option("-m", "--message", help="the detail: what happened, the learning, or the instruction")] = None,
-    fix: Annotated[str, typer.Option("--fix", help="(mistakes) what to do instead")] = "",
-    new_title: Annotated[str | None, typer.Option("--title", help="(edit) replacement title")] = None,
-    tag: Annotated[list[str] | None, typer.Option("--tag", help="tag; repeatable (edit: replaces all tags)")] = None,
-    origin: Annotated[str, typer.Option("--from", help="who/where this was recorded (agent or project name)")] = "",
-    learning: Annotated[int | None, typer.Option("--learning", help="(mistake) link this learning id")] = None,
-    mistake: Annotated[int | None, typer.Option("--mistake", help="(learning) link this mistake id")] = None,
-    problem: Annotated[str, typer.Option("--problem", help="(map) the clean problem statement")] = "",
-    approach: Annotated[str, typer.Option("--approach", help="(map) short label for this way of solving it")] = "",
-    step: Annotated[list[str] | None, typer.Option("--step", help="(map) one step; repeatable, in order")] = None,
-    when: Annotated[list[str] | None, typer.Option("--when", help="(map) variation condition; pair with --then")] = None,
-    then: Annotated[list[str] | None, typer.Option("--then", help="(map) variation path; pair with --when")] = None,
-    reason: Annotated[str, typer.Option("--reason", help="(retire) why this no longer holds")] = "",
-    superseded_by: Annotated[str, typer.Option("--superseded-by", help="(retire) replacement as kind:id, e.g. mistake:4")] = "",
-    kind_filter: Annotated[str, typer.Option("--kind", help="(search) restrict to one kind")] = "",
-    port: Annotated[int, typer.Option("--port", help="(serve) loopback port; 0 picks a free one")] = 8765,
-    host: Annotated[str, typer.Option("--host", help="(serve) bind address — loopback only")] = "127.0.0.1",
-    no_browser: Annotated[bool, typer.Option("--no-browser", help="(serve) do not open a browser")] = False,
-    retired: Annotated[bool, typer.Option("--retired", help="also list retired entries")] = False,
-    open_only: Annotated[bool, typer.Option("--open", help="(map list) only unsolved (no steps) problems")] = False,
+    action: Annotated[
+        str,
+        typer.Argument(
+            help="topics|search|add|mistakes|learnings|instructions|map|show|edit|retire|serve"
+        ),
+    ] = "topics",
+    kind: Annotated[
+        str | None,
+        typer.Argument(
+            help="mistake|learning|instruction|map (add/show/edit/retire), or step|vary for map"
+        ),
+    ] = None,
+    target: Annotated[
+        str | None,
+        typer.Argument(help="title (add) | query (search) | id (show/edit/retire)"),
+    ] = None,
+    topic: Annotated[
+        str,
+        typer.Option(
+            "--topic", help="domain slug, e.g. photonics; list with `rh learn topics`"
+        ),
+    ] = "",
+    message: Annotated[
+        str | None,
+        typer.Option(
+            "-m",
+            "--message",
+            help="the detail: what happened, the learning, or the instruction",
+        ),
+    ] = None,
+    fix: Annotated[
+        str, typer.Option("--fix", help="(mistakes) what to do instead")
+    ] = "",
+    new_title: Annotated[
+        str | None, typer.Option("--title", help="(edit) replacement title")
+    ] = None,
+    tag: Annotated[
+        list[str] | None,
+        typer.Option("--tag", help="tag; repeatable (edit: replaces all tags)"),
+    ] = None,
+    origin: Annotated[
+        str,
+        typer.Option(
+            "--from", help="who/where this was recorded (agent or project name)"
+        ),
+    ] = "",
+    learning: Annotated[
+        int | None, typer.Option("--learning", help="(mistake) link this learning id")
+    ] = None,
+    mistake: Annotated[
+        int | None, typer.Option("--mistake", help="(learning) link this mistake id")
+    ] = None,
+    problem: Annotated[
+        str, typer.Option("--problem", help="(map) the clean problem statement")
+    ] = "",
+    approach: Annotated[
+        str,
+        typer.Option("--approach", help="(map) short label for this way of solving it"),
+    ] = "",
+    step: Annotated[
+        list[str] | None,
+        typer.Option("--step", help="(map) one step; repeatable, in order"),
+    ] = None,
+    when: Annotated[
+        list[str] | None,
+        typer.Option("--when", help="(map) variation condition; pair with --then"),
+    ] = None,
+    then: Annotated[
+        list[str] | None,
+        typer.Option("--then", help="(map) variation path; pair with --when"),
+    ] = None,
+    reason: Annotated[
+        str, typer.Option("--reason", help="(retire) why this no longer holds")
+    ] = "",
+    superseded_by: Annotated[
+        str,
+        typer.Option(
+            "--superseded-by", help="(retire) replacement as kind:id, e.g. mistake:4"
+        ),
+    ] = "",
+    kind_filter: Annotated[
+        str, typer.Option("--kind", help="(search) restrict to one kind")
+    ] = "",
+    port: Annotated[
+        int, typer.Option("--port", help="(serve) loopback port; 0 picks a free one")
+    ] = 8765,
+    host: Annotated[
+        str, typer.Option("--host", help="(serve) bind address — loopback only")
+    ] = "127.0.0.1",
+    no_browser: Annotated[
+        bool, typer.Option("--no-browser", help="(serve) do not open a browser")
+    ] = False,
+    retired: Annotated[
+        bool, typer.Option("--retired", help="also list retired entries")
+    ] = False,
+    open_only: Annotated[
+        bool,
+        typer.Option("--open", help="(map list) only unsolved (no steps) problems"),
+    ] = False,
     root: RootOpt = None,
     as_json: JsonOpt = False,
 ):
-    _pick(action, ("topics", "search", "add", "mistakes", "learnings", "instructions", "map", "show", "edit", "retire", "serve"), "action")
+    _pick(
+        action,
+        (
+            "topics",
+            "search",
+            "add",
+            "mistakes",
+            "learnings",
+            "instructions",
+            "map",
+            "show",
+            "edit",
+            "retire",
+            "serve",
+        ),
+        "action",
+    )
     if kind and action != "search":
         _pick(kind, (*knowledge_mod.KINDS, "step", "vary"), "kind")
     if kind_filter:
         _pick(kind_filter, knowledge_mod.KINDS, "kind")
     raise typer.Exit(
         cmd_learn(
-            _ns(ctx, root, as_json, action=action, kind=kind, target=target,
-                topic=topic, message=message, fix=fix, new_title=new_title,
-                tag=tag or [], origin=origin, learning=learning, mistake=mistake,
-                problem=problem, approach=approach, step=step or [],
-                when=when or [], then=then or [], reason=reason,
-                superseded_by=superseded_by, kind_filter=kind_filter,
-                retired=retired, open_only=open_only, port=port, host=host,
-                no_browser=no_browser)
+            _ns(
+                ctx,
+                root,
+                as_json,
+                action=action,
+                kind=kind,
+                target=target,
+                topic=topic,
+                message=message,
+                fix=fix,
+                new_title=new_title,
+                tag=tag or [],
+                origin=origin,
+                learning=learning,
+                mistake=mistake,
+                problem=problem,
+                approach=approach,
+                step=step or [],
+                when=when or [],
+                then=then or [],
+                reason=reason,
+                superseded_by=superseded_by,
+                kind_filter=kind_filter,
+                retired=retired,
+                open_only=open_only,
+                port=port,
+                host=host,
+                no_browser=no_browser,
+            )
         )
     )
 
@@ -4263,28 +4846,58 @@ def learn(
 def taste(
     ctx: typer.Context,
     action: Annotated[str, typer.Argument(help="list|add|edit|delete")] = "list",
-    target: Annotated[str | None, typer.Argument(help="the one-line rule (add) | id (edit/delete)")] = None,
-    topic: Annotated[str, typer.Option("--topic", help="domain slug, e.g. python|photonics; `list` filters by it")] = "",
-    rule: Annotated[str | None, typer.Option("--rule", help="(edit) replacement rule")] = None,
-    why: Annotated[str, typer.Option("--why", help="why the user wants it (a one-line rationale)")] = "",
-    tag: Annotated[list[str] | None, typer.Option("--tag", help="tag; repeatable (edit: replaces all tags)")] = None,
-    origin: Annotated[str, typer.Option("--from", help="who/where this was recorded")] = "",
+    target: Annotated[
+        str | None, typer.Argument(help="the one-line rule (add) | id (edit/delete)")
+    ] = None,
+    topic: Annotated[
+        str,
+        typer.Option(
+            "--topic", help="domain slug, e.g. python|photonics; `list` filters by it"
+        ),
+    ] = "",
+    rule: Annotated[
+        str | None, typer.Option("--rule", help="(edit) replacement rule")
+    ] = None,
+    why: Annotated[
+        str, typer.Option("--why", help="why the user wants it (a one-line rationale)")
+    ] = "",
+    tag: Annotated[
+        list[str] | None,
+        typer.Option("--tag", help="tag; repeatable (edit: replaces all tags)"),
+    ] = None,
+    origin: Annotated[
+        str, typer.Option("--from", help="who/where this was recorded")
+    ] = "",
     root: RootOpt = None,
     as_json: JsonOpt = False,
 ):
     _pick(action, ("list", "add", "edit", "delete"), "action")
     raise typer.Exit(
         cmd_taste(
-            _ns(ctx, root, as_json, action=action, target=target, topic=topic,
-                rule=rule, why=why, tag=tag or [], origin=origin)
+            _ns(
+                ctx,
+                root,
+                as_json,
+                action=action,
+                target=target,
+                topic=topic,
+                rule=rule,
+                why=why,
+                tag=tag or [],
+                origin=origin,
+            )
         )
     )
 
 
-@app.command("info", help="describe an artifact: what it is for, owner, sections, template")
+@app.command(
+    "info", help="describe an artifact: what it is for, owner, sections, template"
+)
 def info(
     ctx: typer.Context,
-    name: Annotated[str | None, typer.Argument(help="file name, e.g. PLAN.md | status")] = None,
+    name: Annotated[
+        str | None, typer.Argument(help="file name, e.g. PLAN.md | status")
+    ] = None,
     template: Annotated[bool, typer.Option("--template")] = False,
     root: RootOpt = None,
     as_json: JsonOpt = False,
@@ -4362,12 +4975,18 @@ def main(argv=None) -> int:
         return 2
     try:
         return int(app(args=argv, standalone_mode=False, prog_name="rh") or 0)
-    except typer.TyperException as exc:  # usage error: full help, exit 2
+    except typer.TyperException as exc:  # usage error: message + full help, exit 2
         ctx = getattr(exc, "ctx", None)
+        message = exc.format_message() if hasattr(exc, "format_message") else str(exc)
+        # a bad option value names the flag on stderr; an unknown command still
+        # falls back to full help alone (the existing CLI contract)
+        if getattr(exc, "param_hint", None):
+            print(message, file=sys.stderr)
         if ctx is not None:
             print(ctx.get_help())
         else:
-            print(exc.format_message(), file=sys.stderr)
+            if not getattr(exc, "param_hint", None):
+                print(message, file=sys.stderr)
             _print_help()
         return 2
     except typer.Exit as exc:  # --help / --version / explicit exits

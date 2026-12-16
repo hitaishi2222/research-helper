@@ -10,6 +10,7 @@ States: `open` (a session is expected to report) and the outcomes it can report
 — `ok`, `blocked`, `failed`, `closed`. `closed` records a rule-13 close with no
 report, which is the only outcome that does not demand one.
 """
+
 from __future__ import annotations
 
 import json
@@ -55,10 +56,7 @@ def clean_name(name: str) -> str:
 
 def clean_agent_name(name: str) -> str:
     """A name is a file stem; the tag keeps its case (`RES-1`)."""
-    return (
-        re.sub(r"[^A-Za-z0-9._-]+", "-", (name or "").strip()).strip("-.")
-        or "agent"
-    )
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", (name or "").strip()).strip("-.") or "agent"
 
 
 def role_tag(role: str) -> str:
@@ -258,7 +256,9 @@ def mark_done(
     is not an answer. `closed` is the rule-13 close and needs no report.
     """
     if outcome not in OUTCOMES:
-        raise ValueError(f"outcome must be one of {', '.join(OUTCOMES)}, got {outcome!r}")
+        raise ValueError(
+            f"outcome must be one of {', '.join(OUTCOMES)}, got {outcome!r}"
+        )
     rec = load(root, name)
     if rec is None:
         raise ValueError(

@@ -9,8 +9,10 @@ the work, and a spawn can point at the side by name.
 
 States: `active` (being worked), `paused`, `done`, `dropped`.
 """
+
 from __future__ import annotations
 
+import builtins
 import json
 from pathlib import Path
 
@@ -49,7 +51,9 @@ class SideStore:
             return empty
         if not isinstance(data, dict) or not isinstance(data.get("sides", []), list):
             if strict:
-                raise ValueError(f"{self.file} has no `sides` list — nothing was written")
+                raise ValueError(
+                    f"{self.file} has no `sides` list — nothing was written"
+                )
             self.corrupt = True
             return empty
         data.setdefault("sides", [])
@@ -83,7 +87,10 @@ class SideStore:
     def find(self, name: str) -> dict | None:
         key = slugify(name)
         for s in self.load()["sides"]:
-            if s.get("key") == key or str(s.get("name") or "").lower() == str(name).strip().lower():
+            if (
+                s.get("key") == key
+                or str(s.get("name") or "").lower() == str(name).strip().lower()
+            ):
                 return s
         return None
 
@@ -103,5 +110,5 @@ class SideStore:
         self.save(data)
         return side
 
-    def list(self) -> list[dict]:
+    def list(self) -> builtins.list[dict]:
         return self.load()["sides"]

@@ -108,7 +108,7 @@ A tool on `PATH` does not mean this project should use it.
 | `rh add log --role R --title T [-m BODY]` | §7 log file |
 | `rh add task "title" [--id S01] [--phase N] [--owner ROLE] [--state idle\|working\|complete\|cancelled] [--verify CMD] [--deliverable FILE[, FILE2]] [--depends-on S01,S02] [--kind build\|spike] [--side NAME]` | add a board task, optionally under a side project; `--deliverable` takes several paths, checked one by one |
 | `rh search <query> [--max N]` | rg-first local search over `.rh/` + artifacts |
-| `rh tasks set <id> <idle\|working\|complete\|cancelled>` | change a task or subtask state (`cancelled` = plan killed by a later finding) |
+| `rh tasks set <id> <idle\|working\|complete\|cancelled>` | change a task or subtask state (`cancelled` = plan killed by a later finding); a parent cannot be marked `complete` until its subtasks are complete or cancelled |
 | `rh tasks set <id> --deliverable P --verify C --owner R --title T [--reason WHY]` | correct a declared value in place — a wrong path no longer needs a `tasks.json` hand edit |
 | `rh tasks info <id> [--json]` | one task or subtask in full: phase, owner, state, deliverable, verify, risk, timebox, dependencies, subtasks, timestamps |
 | `rh tasks rm <id> [--force]` | drop a task (with its subtasks) or one subtask; refuses `working` work and tasks others depend on unless `--force`; ids are never renumbered |
@@ -118,11 +118,11 @@ A tool on `PATH` does not mean this project should use it.
 | `rh status` | header, phase rail, per-phase progress, side-project progress; warns while a `project.inputs` entry is assumed and unwaived, or result provenance is broken |
 | `rh checklist` | recompute `.rh/CHECKLIST.md` from disk (ticks kept) without `rh init --force`; the role-file check reads the contract version, as `rh doctor` does |
 | `rh preflight` | reconcile the board phase, `STATUS.md`'s header and the artifacts: names the source that lies and the one to fix first. Run it at session start, before any question (artifacts > `STATUS.md` > board and logs) |
-| `rh verify [--strict]` | pair every deliverable claim with the `evidence:` file it cites (plain, `//` Typst or `%` LaTeX comment), check its numbers against that file, and require a cited result to be registered, current and unchanged since it was produced (rule 7); a clean run records the digest it checked in `.rh/verify.json`, so `rh status` reports the pass as stale once the source changes, and `rh tasks phase 9` refuses a stale or missing one; reads the deliverable source per `project.deliverable` + `project.manuscript` (`MANUSCRIPT.*`, `REPORT.*`, `SLIDES.md`, `NOTES.md`, `LETTER.*` or `project.deliverable_file`); `--strict` also fails claims with no evidence line — the phase-8 gate |
+| `rh verify [--strict]` | pair every deliverable claim with the `evidence:` file it cites (plain, `//` Typst or `%` LaTeX comment), check its numbers against that file (printed decimals matched by half-up rounding, integers exact; figure citations and layout tokens exempt), and require a cited result to be registered, current and unchanged since it was produced (rule 7); a clean run records the digest it checked in `.rh/verify.json`, so `rh status` reports the pass as stale once the source changes, and `rh tasks phase 9` refuses a stale or missing one; reads the deliverable source per `project.deliverable` + `project.manuscript` (`MANUSCRIPT.*`, `REPORT.*`, `SLIDES.md`, `NOTES.md`, `LETTER.*` or `project.deliverable_file`); `--strict` also fails claims with no evidence line — the phase-8 gate |
 | `rh data add RESULT --script FILE [--from DATASHEET] [--note] [--task ID] [--replaces OLD --reason WHY]` | register a produced result with its script and datasheet(s), hashing all of them; `--replaces` archives the old run, removes it from `results/` and keeps its record as `superseded` with the reason |
 | `rh data add RESULT --script FILE --reattest --reason WHY` | re-register the *same* result bytes after a script/datasheet edit (an assert, a speed-up): the prior hashes move into its `provenance` with the reason, instead of being overwritten silently |
 | `rh data check` / `rh data ls` | fail on an unregistered result, a changed result, a script or datasheet edited after the result, or a missing file; list the registry (`.rh/data.json`) |
-| `rh data drop RESULT --reason WHY` | retire a wrong result that has no successor: archived to `.rh/.bak/`, removed from `results/`, record kept as `superseded` with the reason |
+| `rh data drop RESULT --reason WHY` | retire a wrong result that has no successor: archived to `.rh/.bak/` when present, removed from `results/`, record kept as `superseded` with the reason (a missing file can still be retired) |
 | `rh learn topics` / `rh learn search <q> [--topic T] [--kind K]` | the global knowledge DB (`~/.config/rh-cli/knowledge.db`, SQLite): cross-project mistakes, learnings, user instructions and per-approach solution maps by `--topic` slug — not project markdown, never mixed |
 | `rh learn add mistake\|learning\|instruction --topic T "<title>" -m "<detail>" [--fix F] [--tag t]… [--learning\|--mistake ID]` | record one terse entry as it happens; warns on an exact-title duplicate in the topic (see `rh learn topics` first); trivial editing slips are not recorded |
 | `rh learn add map --topic T --problem "…" [--approach A] [--step S]… [--when W --then P]…` / `rh learn map [--open]` / `rh learn map step\|vary <id> …` | one row per approach to a problem, with conditional variations; no steps yet = open, filled in later by whoever learns the answer |
@@ -133,7 +133,7 @@ A tool on `PATH` does not mean this project should use it.
 | `rh side add "<name>" [--purpose ...]` / `rh side ls\|show <name>\|set <name> active\|paused\|done\|dropped` | side projects tracked beside the main board: their tasks (`--side`) never move main progress, the phase rail or `rh preflight` |
 | `rh workflow` | display the agent-authored diagram: `.rh/workflow.drawio` (exported to `.rh/workflow.png`) or `.rh/workflow.mmd` as ASCII (`--tools`, `--png`, `--svg`) |
 | `rh resume` / `rh -r` | run the orchestrator **in this terminal** — command from `agents.commands.orchestrator` (wiring `.rh/agents/orchestrator.md` in as the system prompt), only `agents.skills` loaded; opens with the skill read and does not echo the prompt |
-| `rh spawn <role> [prompt] [--task ID]` | open another role agent (`literature`, `researcher`, `reviewer`, `critique`, `writer`, `graphiker` or your own) with the command written in `.rh/env.json`; writes `.rh/briefs/<agent-name>.md`, launches with one line naming it, and records `state: open`; `--inline`, `--dry-run`, `--prompt-file`, `--split`, `--name` (uniqueness is automatic, and a brief reserves its name so concurrent spawns cannot collide); `--task ID` points that task's deliverable at the new agent's report |
+| `rh spawn <role> [prompt] [--task ID]` | open another role agent (`literature`, `researcher`, `reviewer`, `critique`, `writer`, `graphiker` or your own) with the command written in `.rh/env.json`; writes `.rh/briefs/<agent-name>.md`, launches with one line naming it, and records `state: open`; `--inline`, `--dry-run`, `--prompt-file`, `--split`, `--name` (uniqueness is automatic, and a brief reserves its name so concurrent spawns cannot collide); `--task ID` links the task to the agent; a report-only/empty deliverable points at the new report, a real result/figure deliverable is kept |
 | `rh spawn terminal <cmd>` | open a plain shell terminal in a new pane (shell from `agents.shell`/`$SHELL`, layout from `agents.split`); `--dry-run`, `--split` |
 | `rh agent list` / `rh agent info <role>` / `rh agent write [role]` | the per-role files in `.rh/agents/` (the only role description — no role info is hardcoded in `rh`); `info` renders the file, `write` creates missing starter roles without overwriting an edited one |
 | `rh agent write <role> --refresh-clauses` | migrate a tailored role file to the running contract: append only the clause lines the scaffold added, keep every project line, archive the old bytes |
@@ -147,7 +147,7 @@ A tool on `PATH` does not mean this project should use it.
 
 Global flags (before or after the subcommand): `--root DIR`, `--json`; `--version` prints the release.
 `rh -t` is `rh tasks`; `rh -r` is `rh resume`.
-A wrong command or flag prints the full `--help`, nothing else (exit 2).
+A wrong command prints the full `--help`; a bad option value also prints the error line naming the flag (exit 2).
 Every command supports `--json` for agent reads — never parse the pretty UI.
 
 ---
@@ -305,12 +305,17 @@ What the skill adds:
 ## Development
 
 ```bash
-uv sync --extra dev         # .venv with pytest, pyflakes and build
-uv run pytest -q
-uv run pyflakes src/rh tests
-uv build                     # sdist + wheel in dist/
-uv tool install dist/*.whl   # smoke-test the installed command
+uv sync --extra dev         # .venv with pytest, pyflakes, build, ruff, ty, pre-commit
+uv run pre-commit install   # run the repo's hooks before every commit
+uv run ruff format .        # 1. format
+uv run ty check             # 2. type check
+uv run pytest -q            # 3. tests
+uv run pyflakes src/rh tests && uv build   # 4. CI rules
 ```
+
+The complete pre-commit and release checklist — version bump policy
+(`+0.0.1` patch, `+0.1.0` major feature), changelog/README/docs updates, tag and
+PyPI publish — is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 `uv run` uses the project `.venv`. If the dev extra is not synced, `uv run pytest`
 falls back to a `pytest` on `PATH`, which can import an already-installed `rh`
@@ -321,12 +326,14 @@ Layout:
 
 ```
 pyproject.toml
-src/rh/                 the CLI package
-src/rh/skills/          the bundled skill (package data)
-tests/                  pytest smoke tests
-examples/               agent-facing configure/spawn scripts
-docs/IDEA.md            original design notes
-ROADMAP.md              where this is going
+.pre-commit-config.yaml  local ruff/ty/test/CI hooks
+CONTRIBUTING.md          pre-commit + release checklist
+src/rh/                  the CLI package
+src/rh/skills/           the bundled skill (package data)
+tests/                   pytest smoke tests
+examples/                agent-facing configure/spawn scripts
+docs/IDEA.md             original design notes
+ROADMAP.md               where this is going
 ```
 
 ---

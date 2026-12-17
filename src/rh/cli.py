@@ -135,7 +135,7 @@ def cmd_init(args, root: Path):
         would_write.append(
             f"--clean: archive {d}/ to .rh/.bak/<timestamp>/ (event logs, notes included), then recreate it"
         )
-    plan_file = paths.artifact_path(root, "PLAN.md")
+    plan_file = paths.artifact_read_path(root, "PLAN.md")
     if plan_file.exists():
         would_write.append(
             f"PLAN.md already exists at {plan_file} — adopt it, do not overwrite"
@@ -955,7 +955,7 @@ def cmd_add(args, root: Path):
     else:
         # PLAN.md guard: warn when appending to a pre-existing plan
         if args.target == "plan":
-            pf = paths.artifact_path(root, "PLAN.md")
+            pf = paths.artifact_read_path(root, "PLAN.md")
             if pf.exists() and pf.stat().st_size > 0:
                 print(
                     ui.colorize(
@@ -1461,13 +1461,15 @@ def cmd_task_set(args, root: Path):
     try:
         if fields and args.state:
             print(
-                "✗ pass a state OR fields to change (--deliverable/--verify/--owner/--title), not both",
+                "✗ pass a state OR fields to change "
+                "(--phase/--deliverable/--verify/--owner/--title), not both",
                 file=sys.stderr,
             )
             return 2
         if not fields and not args.state:
             print(
-                "✗ nothing to change: pass a STATE, or --deliverable/--verify/--owner/--title",
+                "✗ nothing to change: pass a STATE, or "
+                "--phase/--deliverable/--verify/--owner/--title",
                 file=sys.stderr,
             )
             return 2
@@ -1609,10 +1611,55 @@ def cmd_data(args, root: Path):
             file=sys.stderr,
         )
     if action == "add":
+        batch = getattr(args, "batch", None)
         result = getattr(args, "result", None)
+        if batch:
+            if result:
+                print(
+                    "✗ pass either a result path or --batch FILE, not both",
+                    file=sys.stderr,
+                )
+                return 2
+            manifest = Path(batch).expanduser()
+            manifest = manifest if manifest.is_absolute() else root / manifest
+            try:
+                items = data_mod.load_batch_manifest(manifest)
+            except ValueError as exc:
+                print(ui.colorize(f"✗ {exc}", ui.RED), file=sys.stderr)
+                return 1
+            report = store.add_many(items)
+            if as_json:
+                ui.json_out(report)
+                return 0 if report["ok"] else 1
+            for entry in report["added"]:
+                print(
+                    ui.colorize(f"✓ registered {entry['result']}", ui.GREEN)
+                    + f" · script {entry.get('script')}"
+                )
+            for entry in report["updated"]:
+                print(
+                    ui.colorize(f"✓ updated {entry['result']}", ui.GREEN)
+                    + f" · script {entry.get('script')}"
+                )
+            for err in report["errors"]:
+                print(
+                    ui.colorize(
+                        f"✗ row {err['index'] + 1} {err.get('result') or ''}: {err['error']}",
+                        ui.RED,
+                    ),
+                    file=sys.stderr,
+                )
+            print(
+                ui.colorize(
+                    f"✓ batch: {len(report['added'])} added, {len(report['updated'])} updated, "
+                    f"{len(report['errors'])} failed",
+                    ui.GREEN if report["ok"] else ui.YELLOW,
+                )
+            )
+            return 0 if report["ok"] else 1
         if not result:
             print(
-                "✗ rh data add needs a result path, e.g. "
+                "✗ rh data add needs a result path or --batch FILE, e.g. "
                 "rh data add results/S07.csv --script src/s07.py",
                 file=sys.stderr,
             )
@@ -1699,12 +1746,45 @@ def cmd_data(args, root: Path):
         )
         return 0
     if action == "check":
-        report = store.check()
         if as_json:
+            report = store.check()
+            rc = 0 if report["ok"] else (1 if report["problems"] else 2)
             ui.json_out(report)
-            return 0 if report["ok"] else 1
+            return rc
         print(ui.banner("Data provenance"))
-        if not report["entries"] and not report["unregistered"]:
+        entries: list[dict] = []
+        problems_count = 0
+        unreg_count = 0
+        shown_unreg = 0
+        for kind, payload in store.iter_check():
+            if kind == "entries":
+                entries = payload
+                if entries:
+                    rows = [
+                        [
+                            e.get("result", ""),
+                            e.get("state", "current"),
+                            e.get("script", ""),
+                            ", ".join(e.get("sources") or []) or "—",
+                        ]
+                        for e in entries
+                    ]
+                    print(ui.table(["result", "state", "script", "datasheet"], rows))
+            elif kind == "problem":
+                problems_count += 1
+                print(ui.colorize(f"✗ {payload}", ui.RED))
+            elif kind == "unregistered":
+                unreg_count += 1
+                if shown_unreg < 25:
+                    shown_unreg += 1
+                    print(
+                        ui.colorize(
+                            f"✗ {payload}: no provenance — "
+                            f"`rh data add {payload} --script <file>`",
+                            ui.YELLOW,
+                        )
+                    )
+        if not entries and not unreg_count and not problems_count:
             print(
                 ui.colorize(
                     "No results yet — `rh data add <result> --script <file>` when one exists.",
@@ -1712,39 +1792,40 @@ def cmd_data(args, root: Path):
                 )
             )
             return 0
-        rows = [
-            [
-                e.get("result", ""),
-                e.get("state", "current"),
-                e.get("script", ""),
-                ", ".join(e.get("sources") or []) or "—",
-            ]
-            for e in report["entries"]
-        ]
-        print(ui.table(["result", "state", "script", "datasheet"], rows))
-        for problem in report["problems"]:
-            print(ui.colorize(f"✗ {problem}", ui.RED))
-        for path in report["unregistered"]:
+        if unreg_count > shown_unreg:
             print(
                 ui.colorize(
-                    f"✗ {path}: no provenance — `rh data add {path} --script <file>`",
-                    ui.YELLOW,
+                    f"  … and {unreg_count - shown_unreg} more unregistered result(s) — "
+                    "use `rh data check --json` to list all",
+                    ui.DIM,
                 )
             )
         print()
-        if report["ok"]:
+        if not problems_count and not unreg_count:
             print(
                 ui.colorize("✓ every result links its script and datasheet", ui.GREEN)
+            )
+        elif problems_count:
+            print(
+                ui.colorize(
+                    f"✗ {problems_count} broken link(s), "
+                    f"{unreg_count} unregistered result(s) — exit 1 (blocking)",
+                    ui.RED,
+                )
             )
         else:
             print(
                 ui.colorize(
-                    f"✗ {len(report['problems'])} broken link(s), "
-                    f"{len(report['unregistered'])} unregistered result(s)",
-                    ui.RED,
+                    f"⚠ 0 broken link(s), {unreg_count} unregistered "
+                    "result(s) — advisory only, exit 2; register them or record a waiver",
+                    ui.YELLOW,
                 )
             )
-        return 0 if report["ok"] else 1
+        return (
+            0
+            if not problems_count and not unreg_count
+            else (1 if problems_count else 2)
+        )
     if action != "ls":
         print(
             ui.colorize("✗ rh data {add|check|drop|ls} — pick one", ui.RED),
@@ -2379,13 +2460,19 @@ def cmd_workflow(args, root: Path):
         )
         print(
             ui.colorize(
-                "  shows drawio, else .rh/workflow.mmd (plain-language step labels, phase lanes,",
+                "  shows drawio, else .rh/workflow.mmd (follow its style guide and visual-type example,",
                 ui.DIM,
             )
         )
         print(
             ui.colorize(
-                "  conditional arrows, the current step and a legend). rh only displays it and",
+                "  run check_drawio.py, keep plain-language step labels, phase lanes, conditional",
+                ui.DIM,
+            )
+        )
+        print(
+            ui.colorize(
+                "  arrows, the current step and a legend). rh only displays it and",
                 ui.DIM,
             )
         )
@@ -2564,7 +2651,7 @@ def cmd_phase_set(args, root: Path):
         for i in range(args.phase)
         if i not in REQUIRED_BEFORE.get(args.phase, ())
         and not gate["done"][i]
-        and i >= current
+        and i > current
     ]
     if soft and not args.force:
         names = ", ".join(tasks_mod.phase_name(i) for i in soft)
@@ -2602,9 +2689,24 @@ def cmd_describe(args, root: Path):
             ".rh/env.json": "the config (phase 0) — read with `rh env show`, written with `rh env set` (§2)",
             ".rh/ENVIRONMENT.md": "Orchestrator-written environment notes (§3 phase 2)",
             ".rh/CHECKLIST.md": "generated orchestrator to-do list (written by rh init)",
+            ".rh/PROBLEM.md": "purpose, goal, scope, success criteria, falsifier (§3 phase 1)",
+            ".rh/PLAN.md": "approved steps (§4)",
+            ".rh/STATUS.md": "state (§5) — artifacts outrank it (rule 9); `rh preflight` names the liar",
+            ".rh/HANDOFF.md": "the next session's first move, authored at session end (rule 14)",
+            ".rh/LITERATURE.md": "paper takes with DOI (§3)",
+            ".rh/OUTPUT_LAYOUT.md": "output skeleton + comparable-paper patterns (§3)",
+            ".rh/GAPS.md": "implementation sourcing, upstream gaps and credit (§3+)",
+            ".rh/ISSUES.md": "open issues and defects met during the work",
+            ".rh/MANUSCRIPT.md": "default deliverable source named by project.deliverable + project.manuscript (MANUSCRIPT.* / REPORT.* / SLIDES.md / NOTES.md / LETTER.*, or project.deliverable_file)",
+            ".rh/agents/": "per-role role files (`<role>.md`) and per-agent state (`<name>.json`)",
+            ".rh/briefs/ / .rh/reports/": "what each spawned agent was told; what it reported",
             ".rh/agent-scaffolds.json": "digests of generated role files, so `rh init --force` upgrades untouched ones only",
             ".rh/logs/": "SKILL.md §7 event logs",
             ".rh/notes/": "rh add note files (heading-structured)",
+            ".rh/tasks/": "task scratch files",
+            ".rh/tmp/": "transient render and prompt scratch",
+            ".rh/data/": "project data inputs (datasheets); other project data dirs also belong under .rh/",
+            ".rh/.bak/": "timestamped archives written before an overwrite or replacement",
             ".rh/tasks.json": "machine-readable board (idle|working|complete; side tasks carry `side`)",
             ".rh/data.json": "result → script + datasheet(s), hashes of all three (`rh data check`)",
             ".rh/verify.json": "the last clean `rh verify` pass: file, sha256, claims, when (rule 18)",
@@ -2612,13 +2714,11 @@ def cmd_describe(args, root: Path):
             "~/.config/rh-cli/knowledge.db": "global DB: mistakes/learnings/instructions/maps by topic (`rh learn`) and the user's coding taste (`rh taste`) — not in any project; RH_LEARN_DB overrides",
             ".rh/workflow.drawio": "agent-authored workflow diagram, exported to .rh/workflow.png (rh workflow)",
             ".rh/workflow.mmd": "agent-authored mermaid fallback for the workflow diagram",
-            "src/": "implementation",
-            "results/": "produced numbers + generating script, registered with `rh data add`",
-            "papers/": "downloaded PDFs — keep them, never deleted by rh",
-            "PLAN.md": "approved steps (§4 template)",
-            "STATUS.md": "state (§5) — artifacts outrank it (rule 9); `rh preflight` names the liar",
-            "LITERATURE.md": "paper takes with DOI (§3)",
-            "OUTPUT_LAYOUT.md": "output skeleton + comparable-paper patterns (§3)",
+            ".rh/workflow.png / .svg": "exported workflow diagram image",
+            "src/": "implementation (project root)",
+            "results/": "produced numbers + generating script, registered with `rh data add` (project root)",
+            "papers/": "downloaded PDFs — keep them, never deleted by rh (project root)",
+            "manuscript/ report/ slides/": "deliverable directories when the project uses one (project root)",
         },
         "phases": [{"id": i, "name": n} for i, n in task_mod.PHASES],
         "task_states": list(task_mod.TASK_STATES),
@@ -3704,7 +3804,7 @@ def cmd_preflight(args, root: Path):
 @with_root
 def cmd_verify(args, root: Path):
     """`rh verify` — every claim's evidence line, and its numbers against those files."""
-    data = verify_mod.check(root)
+    data = verify_mod.check(root, files=getattr(args, "files", None) or None)
     strict = bool(getattr(args, "strict", False))
     has_advisory = any(f["type"] == "no-evidence" for f in data["findings"])
     failed = (not data["ok"]) or (strict and has_advisory)
@@ -3730,10 +3830,11 @@ def cmd_verify(args, root: Path):
                 ui.YELLOW,
             )
         )
+    sources_n = len(data.get("sources") or [data["file"]])
     print(
         ui.colorize(
-            f"{data['claims']} claim block(s); each `evidence:` line is checked, and "
-            "every number in a claim must appear in a cited file.",
+            f"{data['claims']} claim block(s) across {sources_n} source file(s); each "
+            "`evidence:` line is checked, and every number in a claim must appear in a cited file.",
             ui.DIM,
         )
     )
@@ -3745,12 +3846,18 @@ def cmd_verify(args, root: Path):
         )
         print(ui.colorize(f"  recorded pass for {data['sha256'][:12]}", ui.DIM))
         return 0
+    multi = len(data.get("sources") or []) > 1
     for f in data["findings"]:
         if f["type"] == "no-evidence":
             mark = ui.colorize("[⚠]", ui.YELLOW)
         else:
             mark = ui.colorize("[✗]", ui.RED)
-        print(f"  {mark} line {f['line']}: {f['message']} (rule 7)")
+        where = (
+            f"{f.get('file')}:{f['line']}"
+            if multi and f.get("file")
+            else f"line {f['line']}"
+        )
+        print(f"  {mark} {where}: {f['message']} (rule 7)")
     print()
     if has_advisory and not strict:
         print(
@@ -3803,7 +3910,7 @@ def cmd_info(args, root: Path):
         )
         return 1
     spec = artifacts_mod.ARTIFACTS[key]
-    path = paths.artifact_path(root, key)
+    path = paths.artifact_read_path(root, key)
     if key == "DELIVERABLE":
         # the contract is shared; the configured kind names the actual source
         path, _fmt = verify_mod.candidate(root)
@@ -4143,6 +4250,9 @@ def tasks_set(
     ctx: typer.Context,
     task_id: Annotated[str, typer.Argument(metavar="ID")],
     state: Annotated[str | None, typer.Argument(metavar="[STATE]")] = None,
+    phase: Annotated[
+        int | None, typer.Option("--phase", help="move the task to another phase (0-9)")
+    ] = None,
     deliverable: Annotated[
         str | None,
         typer.Option("--deliverable", help="correct the declared deliverable path"),
@@ -4170,6 +4280,7 @@ def tasks_set(
     fields = {
         k: v
         for k, v in (
+            ("phase", phase),
             ("deliverable", deliverable),
             ("verify", verify),
             ("owner", owner),
@@ -4567,6 +4678,13 @@ def preflight(
 )
 def verify(
     ctx: typer.Context,
+    files: Annotated[
+        list[str] | None,
+        typer.Argument(
+            help="optional source files/globs to verify instead of the configured deliverable "
+            "(Typst #include targets are expanded automatically)"
+        ),
+    ] = None,
     strict: Annotated[
         bool,
         typer.Option(
@@ -4577,18 +4695,27 @@ def verify(
     root: RootOpt = None,
     as_json: JsonOpt = False,
 ):
-    raise typer.Exit(cmd_verify(_ns(ctx, root, as_json, strict=strict)))
+    raise typer.Exit(
+        cmd_verify(_ns(ctx, root, as_json, strict=strict, files=files or []))
+    )
 
 
 @app.command(
     "data",
-    help="every result's provenance: rh data add|check|drop|ls (--reattest keeps a changed script on record)",
+    help="every result's provenance: rh data add|check|drop|ls (--batch FILE imports many; --reattest keeps a changed script on record)",
 )
 def data(
     ctx: typer.Context,
     action: Annotated[str, typer.Argument(help="add|check|drop|ls")] = "ls",
     result: Annotated[
         str | None, typer.Argument(help="the result file, e.g. results/S07.csv")
+    ] = None,
+    batch: Annotated[
+        str | None,
+        typer.Option(
+            "--batch",
+            help="register every entry in a JSONL/JSON/CSV/TSV manifest (rh data add --batch FILE)",
+        ),
     ] = None,
     script: Annotated[
         str | None, typer.Option("--script", help="the script that produced it")
@@ -4634,6 +4761,7 @@ def data(
                 as_json,
                 action=action,
                 result=result,
+                batch=batch,
                 script=script,
                 source=source,
                 note=note,

@@ -263,7 +263,16 @@ class TaskStore:
         A wrong path or check is fixed here, never by hand-editing `tasks.json`
         outside rm/reorder (SKILL.md §1). State moves through `set_state`.
         """
-        allowed = {"deliverable", "verify", "owner", "title", "risk", "timebox", "kind"}
+        allowed = {
+            "phase",
+            "deliverable",
+            "verify",
+            "owner",
+            "title",
+            "risk",
+            "timebox",
+            "kind",
+        }
         bad = set(fields) - allowed
         if bad:
             raise ValueError(
@@ -272,12 +281,27 @@ class TaskStore:
         updates = {k: v for k, v in fields.items() if v is not None}
         if not updates:
             raise ValueError(
-                "nothing to change — pass --deliverable/--verify/--owner/--title"
+                "nothing to change — pass --phase/--deliverable/--verify/--owner/--title"
             )
+        if "phase" in updates:
+            try:
+                new_phase = int(updates["phase"])
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"phase must be an integer 0-9, got {updates['phase']!r}"
+                )
+            if new_phase not in range(10):
+                raise ValueError(f"phase must be an integer 0-9, got {new_phase!r}")
+            updates["phase"] = new_phase
         data = self.load(strict=True)
         for t in data["tasks"]:
             if t["id"] == task_id:
-                t.update({k: str(v).strip() for k, v in updates.items()})
+                for key, value in updates.items():
+                    if key == "phase":
+                        t["phase"] = value
+                        t["phase_name"] = phase_name(value)
+                    else:
+                        t[key] = str(value).strip()
                 t["updated_at"] = now_iso()
                 self.save(data)
                 return t
@@ -387,11 +411,11 @@ class TaskStore:
 # Exit gate text per phase (SKILL.md §3) — shown by `rh tasks phase`, never enforced alone.
 PHASE_EXIT = {
     0: ".rh/env.json parses and the user confirmed it",
-    1: "PROBLEM.md has all seven sections (purpose first), user approved",
+    1: ".rh/PROBLEM.md has all seven sections (purpose first), user approved",
     2: ".rh/ENVIRONMENT.md notes the tools/versions the user named",
-    3: "LITERATURE.md (+ OUTPUT_LAYOUT.md when the deliverable has a layout: manuscript/report/presentation), or a user-agreed skip",
-    4: "PLAN.md: both planners agreed + the user approved it",
-    5: "STATUS.md describes reality (phase, step, blockers, history)",
+    3: ".rh/LITERATURE.md (+ .rh/OUTPUT_LAYOUT.md when the deliverable has a layout: manuscript/report/presentation), or a user-agreed skip",
+    4: ".rh/PLAN.md: both planners agreed + the user approved it",
+    5: ".rh/STATUS.md describes reality (phase, step, blockers, history)",
     6: "plan steps checked, tests green, results/ reproduces from a clean run and `rh data check` passes (every result links its script and datasheet)",
     7: "zero open blocking questions from Critique — every numbered concern (`C01`…) has a "
     "status, and the AI failure-mode checklist came back clean or the user called it",
@@ -409,5 +433,5 @@ def phase_exit(phase: int, user_plans: bool = False) -> str:
     approval rather than two planners plus the user.
     """
     if phase == 4 and user_plans:
-        return "PLAN.md: written by the user (no planner models configured) + user approval"
+        return ".rh/PLAN.md: written by the user (no planner models configured) + user approval"
     return PHASE_EXIT.get(phase, "")

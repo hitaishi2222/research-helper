@@ -18,8 +18,10 @@ changed. Write deterministic outputs.`
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
+import os
 from pathlib import Path
 
 from . import paths
@@ -68,6 +70,102 @@ def _hash(path: Path, expected: str = "", meta: dict | None = None) -> tuple[str
     return _sha(path), stat
 
 
+BATCH_KEYS = (
+    "result",
+    "script",
+    "sources",
+    "from",
+    "note",
+    "task",
+    "replaces",
+    "reason",
+    "reattest",
+)
+
+
+def _truthy(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in ("1", "true", "yes", "y", "on")
+
+
+def load_batch_manifest(path: Path) -> list[dict]:
+    """Read a batch manifest for `rh data add --batch FILE`.
+
+    Accepts JSON Lines (`.jsonl`/`.ndjson`), a JSON array or `{"entries": [...]}`
+    (`.json`), or CSV/TSV with a header row (`.csv`/`.tsv`). Each entry names
+    `result` + `script` and optionally `sources`/`from`, `note`, `task`,
+    `replaces`, `reason`, `reattest`; in CSV/TSV, `sources` is `;`-separated.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"cannot read batch manifest {path}: {exc}") from exc
+    suffix = path.suffix.lower()
+    rows: list = []
+    if suffix in (".jsonl", ".ndjson"):
+        for line_no, line in enumerate(text.splitlines(), 1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"{path}:{line_no}: invalid JSON ({exc.msg})") from exc
+    elif suffix == ".json":
+        try:
+            loaded = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path}: invalid JSON ({exc})") from exc
+        if isinstance(loaded, dict):
+            loaded = loaded.get("entries")
+        if not isinstance(loaded, list):
+            raise ValueError(f"{path}: expected a JSON array of entries")
+        rows = loaded
+    elif suffix in (".csv", ".tsv"):
+        delimiter = "\t" if suffix == ".tsv" else ","
+        reader = csv.DictReader(text.splitlines(), delimiter=delimiter)
+        if reader.fieldnames is None:
+            raise ValueError(f"{path}: missing header row")
+        for row in reader:
+            if not any(str(v or "").strip() for v in row.values()):
+                continue
+            rows.append({k: v for k, v in row.items() if k})
+    else:
+        # fall back to JSON Lines for extensionless manifests
+        for line_no, line in enumerate(text.splitlines(), 1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"{path}:{line_no}: invalid JSON (use .jsonl/.json/.csv/.tsv) — {exc.msg}"
+                ) from exc
+    out: list[dict] = []
+    for index, raw in enumerate(rows, 1):
+        if not isinstance(raw, dict):
+            raise ValueError(f"{path}: entry {index} is not an object")
+        item = {k: raw[k] for k in raw if k in BATCH_KEYS}
+        # `from` is the CLI spelling; sources may be a list, JSON string, or ;-list
+        raw_sources = item.get("sources", item.get("from", []))
+        if isinstance(raw_sources, str):
+            raw_sources = [
+                part.strip() for part in raw_sources.split(";") if part.strip()
+            ]
+        elif raw_sources is None:
+            raw_sources = []
+        if isinstance(raw_sources, str):
+            raw_sources = [raw_sources]
+        item["sources"] = [str(s).strip() for s in raw_sources if str(s).strip()]
+        item.pop("from", None)
+        item["reattest"] = _truthy(item.get("reattest", False))
+        for key in ("result", "script", "note", "task", "replaces", "reason"):
+            if key in item and item[key] is not None:
+                item[key] = str(item[key]).strip()
+        out.append(item)
+    return out
+
+
 class DataStore:
     def __init__(self, root: Path):
         self.root = root
@@ -102,7 +200,12 @@ class DataStore:
 
     def save(self, data: dict) -> None:
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        self.file.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+        tmp = self.file.with_name(f".{self.file.name}.{os.getpid()}.tmp")
+        try:
+            tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+            os.replace(tmp, self.file)
+        finally:
+            tmp.unlink(missing_ok=True)
 
     @staticmethod
     def _current(data: dict, result: str) -> dict | None:
@@ -136,9 +239,34 @@ class DataStore:
         }
         entry["updated_at"] = now_iso()
 
-    @paths.serialized
-    def add(
+    @staticmethod
+    def _hash_in(
+        path: Path,
+        expected: str = "",
+        meta: dict | None = None,
+        cache: dict[str, tuple[str, dict]] | None = None,
+    ) -> tuple[str, dict]:
+        """`_hash` with a per-batch cache keyed by path + stat (size, mtime)."""
+        if expected and isinstance(meta, dict):
+            return _hash(path, expected, meta)
+        if cache is not None:
+            key = str(path)
+            stat = _stat(path)
+            hit = cache.get(key)
+            if (
+                hit is not None
+                and hit[1].get("size") == stat["size"]
+                and hit[1].get("mtime_ns") == stat["mtime_ns"]
+            ):
+                return hit[0], stat
+            digest = _sha(path)
+            cache[key] = (digest, stat)
+            return digest, stat
+        return _hash(path, expected, meta)
+
+    def _add_in(
         self,
+        data: dict,
         result: str,
         *,
         script: str,
@@ -148,15 +276,14 @@ class DataStore:
         replaces: str = "",
         reason: str = "",
         reattest: bool = False,
-    ) -> dict:
-        """Register `result` with its script and datasheets; optionally replace a run.
+        cache: dict[str, tuple[str, dict]] | None = None,
+    ) -> tuple[dict, bool]:
+        """Validate and register one entry in an already-loaded registry.
 
-        `reattest` re-registers the *same* result bytes after its script or a
-        datasheet changed (an assert added, a docstring, a speed-up): the old
-        hashes move into `provenance` with the reason, so the record shows a
-        re-attestation rather than a silent rewrite.
+        Returns `(entry, existed)`. All failure checks run before any mutation
+        (or file archival), so `add_many` can skip a bad row without corrupting
+        the in-memory registry.
         """
-        data = self.load(strict=True)
         rpath = _abs(self.root, result)
         if not rpath.is_file():
             raise ValueError(f"{result} does not exist — register what was produced")
@@ -167,6 +294,7 @@ class DataStore:
             )
         rkey = _rel(self.root, rpath)
         existing = self._current(data, rkey)
+        known = existing is not None
         if sources is None and existing is not None:
             sources = list(existing.get("sources") or [])
         srcs = [s for s in (sources or []) if str(s).strip()]
@@ -174,6 +302,36 @@ class DataStore:
             if not _abs(self.root, src).is_file():
                 raise ValueError(f"datasheet {src} does not exist")
 
+        retired = next(
+            (
+                e
+                for e in data["entries"]
+                if e.get("result") == rkey and e.get("state") == "superseded"
+            ),
+            None,
+        )
+        if retired is not None:
+            raise ValueError(
+                f"{result} was superseded by {retired['superseded']['by'] or 'a drop'} — "
+                "a retired path is not reused; write this run to a new file and register that"
+            )
+        digest, rmeta = _hash(rpath)
+        if not known and reattest:
+            raise ValueError(
+                f"{result} is not registered — nothing to re-attest; add it normally"
+            )
+        if known and existing.get("sha256") != digest:
+            raise ValueError(
+                f"{result} changed since it was registered — write each run to its own "
+                f"file, then `rh data add <new> --replaces {rkey} --reason '...'`; "
+                "an overwritten result has no provenance"
+            )
+        if known and reattest and not str(reason).strip():
+            raise ValueError(
+                "--reattest needs --reason: say what changed in the script or "
+                "datasheet, so the record keeps why the same bytes are re-attested"
+            )
+        old = None
         if replaces:
             oldkey = _rel(self.root, _abs(self.root, replaces))
             if oldkey == rkey:
@@ -189,53 +347,28 @@ class DataStore:
                     f"--replaces {replaces} needs --reason: say what the old run got "
                     "wrong, so the record keeps it"
                 )
-            self._retire(data, old, by=rkey, reason=str(reason).strip())
 
-        retired = next(
-            (
-                e
-                for e in data["entries"]
-                if e.get("result") == rkey and e.get("state") == "superseded"
-            ),
-            None,
-        )
-        if retired is not None:
-            raise ValueError(
-                f"{result} was superseded by {retired['superseded']['by'] or 'a drop'} — "
-                "a retired path is not reused; write this run to a new file and register that"
-            )
-
-        digest, rmeta = _hash(rpath)
-        entry = existing
-        known = entry is not None
-        if note is None:
-            note = entry.get("note", "") if known else ""
-        if task is None:
-            task = entry.get("task", "") if known else ""
-        if entry is None:
-            if reattest:
-                raise ValueError(
-                    f"{result} is not registered — nothing to re-attest; add it normally"
-                )
-            entry = {"result": rkey, "state": "current", "registered_at": now_iso()}
-            data["entries"].append(entry)
-        elif entry.get("sha256") != digest:
-            raise ValueError(
-                f"{result} changed since it was registered — write each run to its own "
-                f"file, then `rh data add <new> --replaces {rkey} --reason '...'`; "
-                "an overwritten result has no provenance"
-            )
-        elif reattest and not str(reason).strip():
-            raise ValueError(
-                "--reattest needs --reason: say what changed in the script or "
-                "datasheet, so the record keeps why the same bytes are re-attested"
-            )
-        script_digest, smeta = _hash(spath)
+        script_digest, smeta = self._hash_in(spath, cache=cache)
         source_hashes: dict[str, str] = {}
         source_meta: dict[str, dict] = {}
         for src in srcs:
             key = _rel(self.root, _abs(self.root, src))
-            source_hashes[key], source_meta[key] = _hash(_abs(self.root, src))
+            source_hashes[key], source_meta[key] = self._hash_in(
+                _abs(self.root, src), cache=cache
+            )
+
+        # All validation passed; now mutate the loaded registry (and archive the
+        # replaced file, if any).
+        if old is not None:
+            self._retire(data, old, by=rkey, reason=str(reason).strip())
+        entry = existing
+        if note is None:
+            note = entry.get("note", "") if entry is not None else ""
+        if task is None:
+            task = entry.get("task", "") if entry is not None else ""
+        if entry is None:
+            entry = {"result": rkey, "state": "current", "registered_at": now_iso()}
+            data["entries"].append(entry)
         if known and (
             entry.get("script_sha256") != script_digest
             or (entry.get("source_sha256") or {}) != source_hashes
@@ -274,8 +407,104 @@ class DataStore:
                 "updated_at": now_iso(),
             }
         )
+        return entry, known
+
+    @paths.serialized
+    def add(
+        self,
+        result: str,
+        *,
+        script: str,
+        sources: list[str] | None = None,
+        note: str | None = None,
+        task: str | None = None,
+        replaces: str = "",
+        reason: str = "",
+        reattest: bool = False,
+    ) -> dict:
+        """Register `result` with its script and datasheets; optionally replace a run.
+
+        `reattest` re-registers the *same* result bytes after its script or a
+        datasheet changed (an assert added, a docstring, a speed-up): the old
+        hashes move into `provenance` with the reason, so the record shows a
+        re-attestation rather than a silent rewrite.
+        """
+        data = self.load(strict=True)
+        entry, _known = self._add_in(
+            data,
+            result,
+            script=script,
+            sources=sources,
+            note=note,
+            task=task,
+            replaces=replaces,
+            reason=reason,
+            reattest=reattest,
+        )
         self.save(data)
         return entry
+
+    @paths.serialized
+    def add_many(self, items: list[dict]) -> dict:
+        """Register a batch of entries with one load, one save and cached hashes.
+
+        Each row is the same shape as `rh data add --batch`: `result`, `script`,
+        optional `sources`/`from`, `note`, `task`, `replaces`, `reason`, `reattest`.
+        Valid rows are saved together; invalid rows are reported in `errors` and
+        never abort the rest of the batch.
+        """
+        data = self.load(strict=True)
+        cache: dict[str, tuple[str, dict]] = {}
+        added: list[dict] = []
+        updated: list[dict] = []
+        errors: list[dict] = []
+        for index, raw in enumerate(items):
+            if not isinstance(raw, dict):
+                errors.append(
+                    {"index": index, "result": "", "error": "entry is not an object"}
+                )
+                continue
+            result = str(raw.get("result") or raw.get("file") or "").strip()
+            script = str(raw.get("script") or "").strip()
+            raw_sources = raw.get("sources", raw.get("from", []))
+            if isinstance(raw_sources, str):
+                sources = [
+                    part.strip() for part in raw_sources.split(";") if part.strip()
+                ]
+            elif raw_sources:
+                sources = [str(s).strip() for s in raw_sources if str(s).strip()]
+            else:
+                sources = None
+            try:
+                if not result:
+                    raise ValueError("entry needs `result`")
+                if not script:
+                    raise ValueError(f"{result}: entry needs `script`")
+                entry, existed = self._add_in(
+                    data,
+                    result,
+                    script=script,
+                    sources=sources,
+                    note=raw.get("note"),
+                    task=raw.get("task"),
+                    replaces=str(raw.get("replaces") or ""),
+                    reason=str(raw.get("reason") or ""),
+                    reattest=_truthy(raw.get("reattest", False)),
+                    cache=cache,
+                )
+            except (ValueError, TypeError, KeyError, OSError) as exc:
+                errors.append({"index": index, "result": result, "error": str(exc)})
+                continue
+            (updated if existed else added).append(entry)
+        if added or updated:
+            self.save(data)
+        return {
+            "ok": not errors,
+            "count": len(added) + len(updated),
+            "added": added,
+            "updated": updated,
+            "errors": errors,
+        }
 
     @paths.serialized
     def drop(self, result: str, *, reason: str) -> dict:
@@ -348,28 +577,48 @@ class DataStore:
                 )
         return problems
 
-    def check(self) -> dict:
-        """Every current entry's links and hashes, plus results files nobody registered."""
+    def iter_check(self):
+        """Stream a check: yield `(kind, payload)` events as they are discovered.
+
+        `kind` is `entries` (the full registry list, first), `problem` (one
+        broken-link message) or `unregistered` (one result path). The memory
+        cost stays at the registry plus one result path; a caller can print
+        findings as they arrive instead of collecting them all.
+        """
         data = self.load()
-        problems: list[str] = []
+        yield "entries", data["entries"]
         current = [e for e in data["entries"] if e.get("state", "current") == "current"]
         for e in current:
-            problems.extend(self.entry_problems(e))
+            for problem in self.entry_problems(e):
+                yield "problem", problem
         registered = {str(e.get("result")) for e in current}
         results = self.root / "results"
-        unregistered = (
-            sorted(
-                _rel(self.root, f)
-                for f in results.rglob("*")
-                if f.is_file() and not f.name.startswith(".")
-            )
-            if results.is_dir()
-            else []
-        )
-        unregistered = [r for r in unregistered if r not in registered]
+        if results.is_dir():
+            for f in sorted(results.rglob("*")):
+                if not f.is_file() or f.name.startswith("."):
+                    continue
+                rel = _rel(self.root, f)
+                if rel not in registered:
+                    yield "unregistered", rel
+
+    def check(self) -> dict:
+        """Every current entry's links and hashes, plus results files nobody registered."""
+        entries: list[dict] = []
+        problems: list[str] = []
+        unregistered: list[str] = []
+        for kind, payload in self.iter_check():
+            if kind == "entries":
+                entries = payload
+            elif kind == "problem":
+                problems.append(payload)
+            elif kind == "unregistered":
+                unregistered.append(payload)
         return {
             "ok": not problems and not unregistered,
-            "entries": data["entries"],
+            "clean": not problems and not unregistered,
+            "blocking": bool(problems),
+            "exit_code": 1 if problems else (2 if unregistered else 0),
+            "entries": entries,
             "problems": problems,
             "unregistered": unregistered,
         }

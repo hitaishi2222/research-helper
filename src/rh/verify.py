@@ -23,6 +23,7 @@ makes that pass stale, and `rh status` / `rh tasks` say so until it is re-run.
 
 from __future__ import annotations
 
+import glob
 import hashlib
 import json
 import re
@@ -95,22 +96,65 @@ def record(root: Path) -> dict | None:
     return data if isinstance(data, dict) and data.get("sha256") else None
 
 
+def _file_key(path: Path) -> str:
+    try:
+        return str(path.resolve())
+    except OSError:
+        return str(path)
+
+
 def write_stamp(root: Path, result: dict) -> dict:
-    """Record that the current bytes passed — the gate's only evidence of a pass."""
+    """Record that the current bytes passed — the gate's only evidence of a pass.
+
+    `files` maps every checked file (the deliverable plus any Typst `#include`s
+    and explicitly listed sources) to its sha256; `sha256` stays the primary
+    file's digest for backward compatibility with the phase-8 gate.
+    """
     from .tasks import now_iso
 
-    record = {
+    stamp = {
         "file": result["file"],
         "sha256": result["sha256"],
         "claims": result["claims"],
         "when": now_iso(),
     }
+    if result.get("files"):
+        stamp["files"] = dict(result["files"])
     path = stamp_path(root)
+    existing = record(root)
+    if (
+        existing
+        and existing.get("file") == stamp["file"]
+        and existing.get("sha256") == stamp["sha256"]
+        and existing.get("claims") == stamp["claims"]
+        and (existing.get("files") or {}) == (stamp.get("files") or {})
+    ):
+        return existing  # same bytes and claims: keep the original timestamp/mtime
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
-        json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        json.dumps(stamp, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
-    return record
+    return stamp
+
+
+def covers(root: Path, path: Path, record_: dict | None = None) -> bool:
+    """Whether the recorded pass checked this exact file (primary or included)."""
+    record_ = record_ if record_ is not None else record(root)
+    if record_ is None:
+        return False
+    files = record_.get("files")
+    if isinstance(files, dict) and _file_key(path) in files:
+        return True
+    primary = str(record_.get("file") or "")
+    if primary:
+        if primary == str(path):
+            return True
+        try:
+            if Path(primary).resolve() == path.resolve():
+                return True
+        except OSError:
+            pass
+    return False
 
 
 def stale(root: Path, path: Path) -> dict | None:
@@ -118,7 +162,46 @@ def stale(root: Path, path: Path) -> dict | None:
     record_ = record(root)
     if record_ is None or not path.is_file():
         return None
-    return None if record_["sha256"] == digest(path) else record_
+    expected = ""
+    files = record_.get("files")
+    if isinstance(files, dict):
+        expected = str(files.get(_file_key(path)) or "")
+    if not expected and covers(root, path, record_):
+        expected = str(record_.get("sha256") or "")
+    if not expected:
+        return None
+    return None if expected == digest(path) else record_
+
+
+def stale_files(root: Path) -> list[Path]:
+    """Every file the recorded pass covered whose bytes changed or went missing."""
+    record_ = record(root)
+    if record_ is None:
+        return []
+    files = record_.get("files")
+    if isinstance(files, dict) and files:
+        out = []
+        for raw, expected in files.items():
+            path = Path(raw)
+            if not path.is_file() or digest(path) != str(expected):
+                out.append(path)
+        return out
+    primary = str(record_.get("file") or "")
+    if primary:
+        path = Path(primary)
+        if not path.is_file() or digest(path) != str(record_.get("sha256") or ""):
+            return [path]
+    return []
+
+
+def pass_current(root: Path, path: Path | None = None) -> bool:
+    """A recorded pass exists for `path` and every file it covered is unchanged."""
+    record_ = record(root)
+    if record_ is None:
+        return False
+    if path is not None and not covers(root, path, record_):
+        return False
+    return not stale_files(root)
 
 
 def candidate(root: Path, env: dict | None = None) -> tuple[Path, str]:
@@ -128,12 +211,16 @@ def candidate(root: Path, env: dict | None = None) -> tuple[Path, str]:
     fmt = config.deliverable_format_for(env, name) if name else "markdown"
     if not name:  # deliverable=other without a file: fall back to the manuscript name
         name = "MANUSCRIPT.md"
-    in_rh = paths.rh_dir(root) / name
-    at_root = root / name
-    for path in (in_rh, at_root):
+    rel = Path(name)
+    in_rh = paths.rh_dir(root) / rel
+    at_root = root / rel
+    # a path with a directory component (manuscript/main.typ) is a project-dir
+    # path and stays at the root; a bare deliverable filename lives in .rh/
+    bases = (at_root, in_rh) if rel.parent != Path(".") else (in_rh, at_root)
+    for path in bases:
         if path.is_file():
             return path, fmt
-    return (in_rh if paths.rh_dir(root).is_dir() else at_root), fmt
+    return (bases[0] if paths.rh_dir(root).is_dir() else at_root), fmt
 
 
 def source(root: Path, env: dict | None = None) -> tuple[Path, str]:
@@ -149,10 +236,17 @@ def source(root: Path, env: dict | None = None) -> tuple[Path, str]:
     if config.deliverable_kind(env) == "other":
         return configured, fmt
     stem = configured.stem
+    rh = paths.rh_dir(root)
+    if configured.parent == rh:
+        dirs = [rh, root]
+    elif configured.parent == root:
+        dirs = [root, rh]
+    else:
+        dirs = [configured.parent, root]
     for name in ("markdown", "typst", "latex"):
         if name == fmt:
             continue
-        for base in (paths.rh_dir(root), root):
+        for base in dirs:
             path = base / f"{stem}{EXT[name]}"
             if path.is_file():
                 return path, name
@@ -405,13 +499,102 @@ def _result_key(root: Path, path: Path) -> str | None:
         return None
 
 
-def check(root: Path) -> dict:
-    manuscript_path, grammar = manuscript(root)
-    if not manuscript_path.is_file():
+TYPST_INCLUDE = re.compile(r'#include\s+"([^"]+)"')
+
+
+def _display(path: Path, root: Path) -> str:
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        try:
+            return path.resolve().relative_to(root.resolve()).as_posix()
+        except ValueError:
+            return str(path)
+
+
+def _grammar_for(path: Path, default: str = "markdown") -> str:
+    suffix = path.suffix.lower()
+    if suffix == ".typ":
+        return "typst"
+    if suffix == ".tex":
+        return "latex"
+    if suffix == ".md":
+        return "markdown"
+    return default
+
+
+def _typst_includes(path: Path) -> list[tuple[int, str]]:
+    """`(line_no, target)` for every `#include "..."` outside `//` comments."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    out: list[tuple[int, str]] = []
+    in_block = False
+    for line_no, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if in_block:
+            if "*/" in stripped:
+                in_block = False
+                stripped = stripped.split("*/", 1)[1]
+            else:
+                continue
+        if stripped.startswith("//"):
+            continue
+        if "/*" in stripped and "*/" not in stripped:
+            in_block = True
+            stripped = stripped.split("/*", 1)[0]
+        for match in TYPST_INCLUDE.finditer(stripped):
+            out.append((line_no, match.group(1).strip()))
+    return out
+
+
+def _resolve_include(root: Path, source: Path, target: str) -> Path | None:
+    """Resolve `#include "target"` relative to the source's dir, symlink target and root."""
+    raw = Path(target)
+    if raw.is_absolute():
+        return raw if raw.is_file() else None
+    base = source if source.is_dir() else source.parent
+    candidates = [base / raw, root / raw]
+    try:
+        if source.is_file() or source.is_symlink():
+            resolved_parent = source.resolve().parent
+            if resolved_parent != base:
+                candidates.insert(1, resolved_parent / raw)
+    except OSError:
+        pass
+    seen: set[str] = set()
+    for cand in candidates:
+        key = str(cand)
+        if key in seen:
+            continue
+        seen.add(key)
+        if cand.is_file():
+            return cand
+    return None
+
+
+def check(
+    root: Path,
+    files: list[str] | None = None,
+    env: dict | None = None,
+) -> dict:
+    """Check the deliverable (and any Typst includes or explicit files) against evidence.
+
+    `files` is an optional CLI file list; globs are expanded relative to the
+    project root. Typst `#include` targets are expanded recursively, so a
+    multi-file paper cannot hide tables/captions with evidence lines.
+    """
+    env = env if env is not None else config.load_env(root)
+    manuscript_path, default_grammar = manuscript(root, env)
+    explicit = any(str(f).strip() for f in (files or []))
+    if not explicit and not manuscript_path.is_file():
         return {
             "root": str(root),
             "file": str(manuscript_path),
-            "format": grammar,
+            "format": default_grammar,
+            "sources": [],
+            "files": {},
             "claims": 0,
             "sha256": "",
             "stamp": None,
@@ -419,25 +602,126 @@ def check(root: Path) -> dict:
             "ok": True,
             "message": f"no deliverable source yet ({manuscript_path.name}) — nothing to verify",
         }
-    text = manuscript_path.read_text(encoding="utf-8", errors="replace")
-    text = _body(text, grammar)
+
+    findings: list[dict] = []
+    requested: list[Path] = []
+    if explicit:
+        root_dir = Path(root)
+        specs = [str(f).strip() for f in (files or []) if str(f).strip()]
+        for spec in specs:
+            if any(ch in spec for ch in "*?["):
+                pattern = spec if Path(spec).is_absolute() else str(root_dir / spec)
+                matches = sorted(glob.glob(pattern))
+                if not matches:
+                    p = Path(spec) if Path(spec).is_absolute() else root_dir / spec
+                    requested.append(p)
+                    findings.append(
+                        {
+                            "type": "missing-file",
+                            "file": spec,
+                            "line": 0,
+                            "path": spec,
+                            "message": f"no source file matched {spec}",
+                            "rule": 7,
+                        }
+                    )
+                requested.extend(Path(m) for m in matches)
+            else:
+                p = Path(spec).expanduser()
+                requested.append(p if p.is_absolute() else root_dir / p)
+    else:
+        requested = [manuscript_path]
+
+    sources: list[tuple[Path, str, str]] = []
+    seen: set[str] = set()
+
+    def _collect(path: Path, grammar: str, from_file: str = "", line_no: int = 0):
+        if not path.is_file():
+            findings.append(
+                {
+                    "type": "missing-file",
+                    "file": from_file or _display(path, root),
+                    "line": line_no,
+                    "path": str(path),
+                    "message": (
+                        f"included file {path} does not exist"
+                        if from_file
+                        else f"source file {path} does not exist"
+                    ),
+                    "rule": 7,
+                }
+            )
+            return
+        key = _file_key(path)
+        if key in seen:
+            return
+        seen.add(key)
+        sources.append((path, grammar, _display(path, root)))
+        if grammar != "typst":
+            return
+        for inc_line, target in _typst_includes(path):
+            inc = _resolve_include(root, path, target)
+            if inc is None:
+                findings.append(
+                    {
+                        "type": "missing-file",
+                        "file": _display(path, root),
+                        "line": inc_line,
+                        "path": target,
+                        "message": f"Typst #include target {target} does not exist",
+                        "rule": 7,
+                    }
+                )
+                continue
+            _collect(inc, "typst", from_file=_display(path, root), line_no=inc_line)
+
+    for path in requested:
+        _collect(path, _grammar_for(path, default_grammar))
+
+    # Pick the configured deliverable as the primary file when it is among the
+    # checked sources, so a pass on a multi-file paper still closes the phase-8 gate.
+    default_key = _file_key(manuscript_path) if manuscript_path.is_file() else ""
+    primary_path = next(
+        (p for p, _, _ in sources if default_key and _file_key(p) == default_key),
+        sources[0][0] if sources else (requested[0] if requested else manuscript_path),
+    )
+    primary_grammar = next(
+        (g for p, g, _ in sources if p == primary_path),
+        _grammar_for(primary_path, default_grammar),
+    )
+
     claims: list[dict] = []
-    for start, lines in blocks(text):
-        for line_no, claim_lines, cites in _segments(start, lines):
-            if not claim_lines:
-                # a bare `evidence:` block belongs to the claim above it
-                if cites and claims:
-                    claims[-1]["cites"].extend(cites)
-                continue
-            structural = _structural(claim_lines, grammar)
-            if _is_heading(claim_lines, grammar):
-                continue
-            if structural and not cites:
-                continue  # setup, not a claim; with an evidence line its caption is checked
-            claim_text = "\n".join(claim_lines)
-            if structural:
-                claim_text = _caption_text(claim_text, grammar)
-            claims.append({"line": line_no, "text": claim_text, "cites": list(cites)})
+    for path, grammar, display in sources:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        text = _body(text, grammar)
+        for start_line, lines in blocks(text):
+            for line_no, claim_lines, cites in _segments(start_line, lines):
+                if not claim_lines:
+                    # a bare `evidence:` block belongs to the claim above it
+                    if cites and claims and claims[-1]["file"] == display:
+                        claims[-1]["cites"].extend(cites)
+                    continue
+                structural = _structural(claim_lines, grammar)
+                if _is_heading(claim_lines, grammar):
+                    continue
+                if structural and not cites:
+                    continue  # setup, not a claim; with an evidence line its caption is checked
+                claim_text = "\n".join(claim_lines)
+                if structural:
+                    claim_text = _caption_text(claim_text, grammar)
+                claims.append(
+                    {
+                        "file": display,
+                        "path": path,
+                        "grammar": grammar,
+                        "line": line_no,
+                        "text": claim_text,
+                        "cites": list(cites),
+                    }
+                )
 
     store = data_mod.DataStore(root)
     registry = store.load()
@@ -455,15 +739,16 @@ def check(root: Path) -> dict:
     # only cited results are hashed: a registered result whose script/datasheet
     # moved is no longer evidence
     freshness: dict[str, bool] = {}
+    source_keys = {_file_key(p) for p, _, _ in sources}
 
-    findings: list[dict] = []
     cache: dict[str, set[float] | None] = {}
     for claim in claims:
+        base = {"file": claim["file"], "line": claim["line"]}
         if not claim["cites"]:
             findings.append(
                 {
+                    **base,
                     "type": "no-evidence",
-                    "line": claim["line"],
                     "message": "claim has no `evidence:` line",
                     "rule": 7,
                 }
@@ -474,8 +759,8 @@ def check(root: Path) -> dict:
         for cite in claim["cites"]:
             path = Path(cite)
             path = path if path.is_absolute() else root / path
-            if path.is_absolute() and manuscript_path.resolve() == path.resolve():
-                continue  # never cite the manuscript itself
+            if path.is_absolute() and _file_key(path) in source_keys:
+                continue  # never cite a checked source file itself
             if cite not in cache:
                 cache[cite] = _values(path) if path.is_file() else None
             values = cache[cite]
@@ -483,8 +768,8 @@ def check(root: Path) -> dict:
                 missing_any = True
                 findings.append(
                     {
+                        **base,
                         "type": "missing-file",
-                        "line": claim["line"],
                         "path": cite,
                         "message": f"cited file {cite} does not exist",
                         "rule": 7,
@@ -497,8 +782,8 @@ def check(root: Path) -> dict:
             if key is not None and key in current and not freshness[key]:
                 findings.append(
                     {
+                        **base,
                         "type": "stale-result",
-                        "line": claim["line"],
                         "path": cite,
                         "message": f"cited result {cite} no longer matches its script or "
                         "datasheet — run `rh data check` and re-register the new run",
@@ -511,8 +796,8 @@ def check(root: Path) -> dict:
                 old = retired.get(key)
                 findings.append(
                     {
+                        **base,
                         "type": "superseded-result" if old else "unregistered-result",
-                        "line": claim["line"],
                         "path": cite,
                         "message": (
                             f"cited result {cite} was superseded "
@@ -527,12 +812,12 @@ def check(root: Path) -> dict:
             found |= values
         if missing_any:
             continue  # one actionable finding beats one per number
-        for token in numbers(claim["text"], grammar):
+        for token in numbers(claim["text"], claim["grammar"]):
             if not _number_matches(token, found):
                 findings.append(
                     {
+                        **base,
                         "type": "unmatched-number",
-                        "line": claim["line"],
                         "number": token,
                         "cites": list(claim["cites"]),
                         "message": f"{token} appears in none of {', '.join(claim['cites'])}",
@@ -540,16 +825,22 @@ def check(root: Path) -> dict:
                     }
                 )
 
+    files_map = {_file_key(p): digest(p) for p, _, _ in sources}
     hard = [f for f in findings if f["type"] != "no-evidence"]
-    sha = digest(manuscript_path)
+    sha = files_map.get(_file_key(primary_path), "") if primary_path.is_file() else ""
     record_ = record(root)
+    stamp_current = bool(
+        record_ and sha and record_.get("sha256") == sha and not stale_files(root)
+    )
     return {
         "root": str(root),
-        "file": str(manuscript_path),
-        "format": grammar,
+        "file": str(primary_path),
+        "format": primary_grammar,
+        "sources": [display for _, _, display in sources],
+        "files": files_map,
         "claims": len(claims),
         "sha256": sha,
-        "stamp": {**record_, "current": record_["sha256"] == sha} if record_ else None,
+        "stamp": {**record_, "current": stamp_current} if record_ else None,
         "findings": findings,
         "ok": not hard,
         "message": "",

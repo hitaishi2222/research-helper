@@ -87,8 +87,22 @@ def _due(ok: bool, needed_at: int, current: int) -> str:
 HISTORY_CAP = 10
 _HISTORY_START = re.compile(r"(?mi)^\s*(?:#{1,6}\s+history\b|history\s*:)")
 _HISTORY_ENTRY = re.compile(r"^\s{0,3}[-*]\s+\S")
-# The line `.rh/ENVIRONMENT.md` must carry: `rh <version>` (a bullet or `v` is fine).
-_RH_VERSION = re.compile(r"(?mi)^\s*[-*]?\s*rh\s+v?(\d+\.\d+\.\d+)\b")
+# The `.rh/ENVIRONMENT.md` record carries `rh <version>` somewhere — a bullet,
+# bold `CLI:` line, dated heading or prose; an upgrade appends a newer one.
+_RH_VERSION = re.compile(r"(?i)\brh(?:-cli)?\s+v?(\d+\.\d+\.\d+)\b")
+_DATED_HISTORY = re.compile(r"(?m)^##\s+\d{4}-\d{2}-\d{2}\b")
+
+
+def _rh_version(notes: str) -> str:
+    """Newest recorded `rh X.Y.Z` in ENVIRONMENT.md (any prose shape).
+
+    The latest version wins, so a later dated upgrade line is not shadowed by an
+    older historical mention at the top of the file.
+    """
+    found = _RH_VERSION.findall(notes or "")
+    if not found:
+        return ""
+    return max(found, key=lambda v: tuple(int(part) for part in v.split(".")))
 
 
 def _history_entries(status_text: str) -> int:
@@ -102,15 +116,17 @@ def _history_entries(status_text: str) -> int:
     start = next(
         (i + 1 for i, line in enumerate(lines) if _HISTORY_START.match(line)), None
     )
-    if start is None:
-        return 0
-    count = 0
-    for line in lines[start:]:
-        if _HISTORY_ENTRY.match(line):
-            count += 1
-        elif line.strip():
-            break
-    return count
+    bullets = 0
+    if start is not None:
+        for line in lines[start:]:
+            if _HISTORY_ENTRY.match(line):
+                bullets += 1
+            elif line.strip():
+                break
+    # STATUS.md may also keep each transition as a dated `## YYYY-MM-DD …`
+    # heading above the footer; count those too, not just a `history:` bullet list.
+    dated = len(_DATED_HISTORY.findall(status_text))
+    return max(bullets, dated)
 
 
 def _setup_items(root: Path, env: dict, current: int) -> list[dict]:
@@ -178,8 +194,7 @@ def _setup_items(root: Path, env: dict, current: int) -> list[dict]:
     )
 
     # 3b. the `rh` version itself, so an older scaffold is visible
-    found = _RH_VERSION.search(notes)
-    recorded = found.group(1) if found else ""
+    recorded = _rh_version(notes)
     items.append(
         {
             "id": "setup-rh-version",
@@ -288,7 +303,9 @@ def _setup_items(root: Path, env: dict, current: int) -> list[dict]:
             "pending",
             (
                 "author .rh/workflow.drawio with the drawio-design skill when `rh workflow --tools` "
-                "shows drawio, else .rh/workflow.mmd: plain-language step labels (no bare task ids), "
+                "shows drawio, else .rh/workflow.mmd: follow the skill's style guide/profile and "
+                "visual-type example, stay within its 9-node/12-arrow budget (split overview+detail), "
+                "run check_drawio.py and a rendered preview; plain-language step labels (no bare task ids), "
                 "phase lanes, conditional arrows, the current step and a written legend"
             ),
         )
@@ -310,12 +327,19 @@ def _setup_items(root: Path, env: dict, current: int) -> list[dict]:
     has_results = bool(report["entries"] or report["unregistered"])
     if not report["ok"]:
         dp_status = "pending"
-        dp_detail = "; ".join(
-            [
-                *report["problems"],
-                *(f"{u}: unregistered" for u in report["unregistered"]),
-            ]
-        )
+        bits: list[str] = []
+        problems = report["problems"]
+        if problems:
+            shown = problems[:3]
+            bits.append("; ".join(shown))
+            if len(problems) > len(shown):
+                bits.append(f"… and {len(problems) - len(shown)} more broken link(s)")
+        if report["unregistered"]:
+            n_unreg = len(report["unregistered"])
+            bits.append(
+                f"{n_unreg} unregistered result(s) — run `rh data check` to list them"
+            )
+        dp_detail = " | ".join(bits)
     elif has_results:
         dp_status, dp_detail = "ok", ""
     else:
@@ -357,19 +381,9 @@ def build_checklist(root: Path, env: dict | None = None) -> dict:
     current = store.current_phase() if paths.tasks_json(root).exists() else 0
 
     env_file = paths.env_json(root)
-    status_file = (
-        paths.artifact_path(root, "STATUS.md") if paths.rh_dir(root).exists() else None
-    )
 
     def _missing_text(name: str) -> bool:
-        if status_file is not None and name == "STATUS.md":
-            p = status_file
-        else:
-            p = (
-                paths.artifact_path(root, name)
-                if paths.rh_dir(root).exists()
-                else root / name
-            )
+        p = paths.artifact_read_path(root, name)
         return not (p.exists() and p.stat().st_size > 0)
 
     gates_veto = (env.get("gates") or {}).get("critique_veto", True)
@@ -499,7 +513,7 @@ def build_checklist(root: Path, env: dict | None = None) -> dict:
             try:
                 # errors="replace": an odd byte must not take the whole checklist
                 # down; a garbled file is still something the agent can inspect.
-                return paths.artifact_path(root, name).read_text(
+                return paths.artifact_read_path(root, name).read_text(
                     encoding="utf-8", errors="replace"
                 )
             except OSError:

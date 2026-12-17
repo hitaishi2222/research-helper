@@ -23,6 +23,7 @@ SKIP_DIRS = {".bak", "tmp"}
 SEARCHABLE_NAMES = {
     "ENVIRONMENT.md",
     "CHECKLIST.md",
+    "ISSUES.md",
     "PROBLEM.md",
     "PLAN.md",
     "STATUS.md",

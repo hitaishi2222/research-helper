@@ -962,7 +962,7 @@ def input_warnings(root: Path, env: dict | None = None) -> list[str]:
     if not assumed:
         return []
     try:
-        status_text = paths.artifact_path(root, "STATUS.md").read_text(
+        status_text = paths.artifact_read_path(root, "STATUS.md").read_text(
             encoding="utf-8", errors="replace"
         )
     except OSError:
@@ -1024,7 +1024,17 @@ def verify_warnings(root: Path, env: dict | None = None) -> list[str]:
             f"`rh verify` passed on {old.get('when', '?')} but {path.name} changed since — "
             "re-run `rh verify --strict` (rule 7)"
         ]
-    if verify_mod.record(root) is None:
+    stale_paths = verify_mod.stale_files(root)
+    if stale_paths:
+        names = ", ".join(p.name for p in stale_paths[:3])
+        if len(stale_paths) > 3:
+            names += f" and {len(stale_paths) - 3} more"
+        rec = verify_mod.record(root) or {}
+        return [
+            f"`rh verify` passed on {rec.get('when', '?')} but {names} changed since — "
+            "re-run `rh verify --strict` (rule 7)"
+        ]
+    if verify_mod.record(root) is None or not verify_mod.covers(root, path):
         current = 0
         if paths.tasks_json(root).exists():
             current = TaskStore(root).current_phase()
@@ -1060,30 +1070,30 @@ def phase_gate(root: Path, env: dict | None = None) -> dict:
 
     done = [False] * 10
     done[0] = written and not validate(env)
-    problem = paths.artifact_path(root, "PROBLEM.md")
+    problem = paths.artifact_read_path(root, "PROBLEM.md")
     done[1] = problem.exists() and problem.stat().st_size > 0
     if current >= 6 and not done[1]:
-        problems.append("phase 1 INTAKE artifact missing: PROBLEM.md")
+        problems.append("phase 1 INTAKE artifact missing: .rh/PROBLEM.md")
     done[2] = bool(environment_notes(root))
     if current >= 6 and not done[2]:
         problems.append(
             "phase 2 ENVIRONMENT artifact missing: have the Orchestrator "
             "interview the user and write .rh/ENVIRONMENT.md"
         )
-    lit = paths.artifact_path(root, "LITERATURE.md")
-    gaps = paths.artifact_path(root, "GAPS.md")
+    lit = paths.artifact_read_path(root, "LITERATURE.md")
+    gaps = paths.artifact_read_path(root, "GAPS.md")
     done[3] = (lit.exists() and lit.stat().st_size > 0) or (
         gaps.exists() and gaps.stat().st_size > 0
     )
     if current >= 6 and not done[3]:
         problems.append(
-            "phase 3 LITERATURE artifact missing: LITERATURE.md or GAPS.md (or user-agreed skip)"
+            "phase 3 LITERATURE artifact missing: .rh/LITERATURE.md or .rh/GAPS.md (or user-agreed skip)"
         )
-    plan = paths.artifact_path(root, "PLAN.md")
+    plan = paths.artifact_read_path(root, "PLAN.md")
     done[4] = plan.exists() and plan.stat().st_size > 0
     if current >= 6 and not done[4]:
         problems.append(
-            "phase 4 PLAN artifact missing: PLAN.md ("
+            "phase 4 PLAN artifact missing: .rh/PLAN.md ("
             + (
                 "user-authored + user approval"
                 if user_plans(env)
@@ -1091,10 +1101,10 @@ def phase_gate(root: Path, env: dict | None = None) -> dict:
             )
             + ")"
         )
-    status = paths.artifact_path(root, "STATUS.md")
+    status = paths.artifact_read_path(root, "STATUS.md")
     done[5] = status.exists() and status.stat().st_size > 0
     if current >= 6 and not done[5]:
-        problems.append("phase 5 STATE artifact missing: STATUS.md")
+        problems.append("phase 5 STATE artifact missing: .rh/STATUS.md")
     for i in range(6, 10):
         done[i] = current > i
     # Phase 8's exit gate is `rh verify --strict` on the current bytes (or the
@@ -1108,10 +1118,7 @@ def phase_gate(root: Path, env: dict | None = None) -> dict:
             if not verify_gated(env):
                 done[8] = True
             else:
-                done[8] = (
-                    verify_mod.record(root) is not None
-                    and verify_mod.stale(root, vpath) is None
-                )
+                done[8] = verify_mod.pass_current(root, vpath)
     # data provenance and assumed inputs are advisory warnings, never a phase jump:
     # every project starts with results it has not registered yet
     problems.extend(data_warnings(root))

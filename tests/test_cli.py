@@ -1196,6 +1196,13 @@ def test_preflight_working_without_an_agent_is_advisory(tmp_path, capsys):
     run(["--root", root, "add", "task", "kernel", "--id", "S01", "--phase", "5"])
     run(["--root", root, "tasks", "set", "S01", "working"])
     capsys.readouterr()
+    # agents.count=1: the Orchestrator wears the hat; no separate pane is owed
+    assert run(["--root", root, "preflight", "--json"]) == 0
+    data = payload(capsys.readouterr().out, "{")
+    assert not [f for f in data["findings"] if f["id"] == "working-without-agent:S01"]
+    # with a parallel agent configured, a working task with no open agent warns
+    run(["--root", root, "env", "set", "agents.count=2"])
+    capsys.readouterr()
     assert run(["--root", root, "preflight", "--json"]) == 0
     data = payload(capsys.readouterr().out, "{")
     advisory = next(
@@ -3390,9 +3397,11 @@ def test_data_check_fails_on_an_unregistered_or_changed_result(tmp_path, capsys)
     run(["--root", root, "data", "add", "results/S01.csv", "--script", "src/make.py"])
     (tmp_path / "results" / "S02.csv").write_text("x,y\n1,2\n")
     capsys.readouterr()
-    assert run(["--root", root, "data", "check", "--json"]) == 1
+    # unregistered-only is the advisory severity: exit 2, not a broken link
+    assert run(["--root", root, "data", "check", "--json"]) == 2
     report = payload(capsys.readouterr().out, "{")
     assert report["unregistered"] == ["results/S02.csv"]
+    assert report["blocking"] is False and report["exit_code"] == 2
     # the registered bytes changed under their record: a new run needs --replaces
     (tmp_path / "results" / "S01.csv").write_text("x,y\n0.4,0.9\n")
     assert run(["--root", root, "data", "check", "--json"]) == 1

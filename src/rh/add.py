@@ -120,6 +120,17 @@ def add_text(
         name = config.deliverable_filename(config.load_env(root))
         if name.endswith(".md"):
             artifact = paths.artifact_path(root, name)
+    # write-through: an older root copy seeds the canonical .rh/ file, so no
+    # content is lost when the layout moves under .rh/
+    legacy = root / ADD_TARGETS[target_kind]
+    if (
+        target_kind != "manuscript"
+        and artifact != legacy
+        and not artifact.exists()
+        and legacy.exists()
+    ):
+        artifact.parent.mkdir(parents=True, exist_ok=True)
+        artifact.write_text(legacy.read_text(encoding="utf-8"), encoding="utf-8")
     use_doi = (
         target_kind == "literature"
         and re.search(r"\b10\.\d{4,9}/", heading_or_doi, re.IGNORECASE) is not None

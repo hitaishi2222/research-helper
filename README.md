@@ -102,14 +102,14 @@ A tool on `PATH` does not mean this project should use it.
 | `rh env set KEY=VALUE ...` | set any key from the §2 schema (`rh env list`) |
 | `rh env list` | every settable key, type, choices, help |
 | `rh add note <heading> [-m BODY] [--file NAME]` | create/append a note file |
-| `rh add literature <DOI-or-heading> [-m BODY]` | append under that DOI/heading in `LITERATURE.md` |
+| `rh add literature <DOI-or-heading> [-m BODY]` | append under that DOI/heading in `.rh/LITERATURE.md` |
 | `rh add layout <heading> [-m BODY]` | append to `OUTPUT_LAYOUT.md` (patterns + our layout) |
 | `rh add gaps\|problem\|plan\|status\|manuscript <heading> [-m BODY]` | same for the other artifacts |
 | `rh add log --role R --title T [-m BODY]` | §7 log file |
 | `rh add task "title" [--id S01] [--phase N] [--owner ROLE] [--state idle\|working\|complete\|cancelled] [--verify CMD] [--deliverable FILE[, FILE2]] [--depends-on S01,S02] [--kind build\|spike] [--side NAME]` | add a board task, optionally under a side project; `--deliverable` takes several paths, checked one by one |
 | `rh search <query> [--max N]` | rg-first local search over `.rh/` + artifacts |
 | `rh tasks set <id> <idle\|working\|complete\|cancelled>` | change a task or subtask state (`cancelled` = plan killed by a later finding); a parent cannot be marked `complete` until its subtasks are complete or cancelled |
-| `rh tasks set <id> --deliverable P --verify C --owner R --title T [--reason WHY]` | correct a declared value in place — a wrong path no longer needs a `tasks.json` hand edit |
+| `rh tasks set <id> [--phase N] [--deliverable P] [--verify C] [--owner R] [--title T] [--reason WHY]` | correct a declared value or phase in place — a wrong path no longer needs a `tasks.json` hand edit |
 | `rh tasks info <id> [--json]` | one task or subtask in full: phase, owner, state, deliverable, verify, risk, timebox, dependencies, subtasks, timestamps |
 | `rh tasks rm <id> [--force]` | drop a task (with its subtasks) or one subtask; refuses `working` work and tasks others depend on unless `--force`; ids are never renumbered |
 | `rh tasks reorder <id> (--before \| --after) <id>` | move a task inside its phase; list order is display order. Hand-editing `.rh/tasks.json` for removal/reordering is allowed after user approval (valid JSON, ids and `current_phase` untouched) |
@@ -118,10 +118,11 @@ A tool on `PATH` does not mean this project should use it.
 | `rh status` | header, phase rail, per-phase progress, side-project progress; warns while a `project.inputs` entry is assumed and unwaived, or result provenance is broken |
 | `rh checklist` | recompute `.rh/CHECKLIST.md` from disk (ticks kept) without `rh init --force`; the role-file check reads the contract version, as `rh doctor` does |
 | `rh preflight` | reconcile the board phase, `STATUS.md`'s header and the artifacts: names the source that lies and the one to fix first. Run it at session start, before any question (artifacts > `STATUS.md` > board and logs) |
-| `rh verify [--strict]` | pair every deliverable claim with the `evidence:` file it cites (plain, `//` Typst or `%` LaTeX comment), check its numbers against that file (printed decimals matched by half-up rounding, integers exact; figure citations and layout tokens exempt), and require a cited result to be registered, current and unchanged since it was produced (rule 7); a clean run records the digest it checked in `.rh/verify.json`, so `rh status` reports the pass as stale once the source changes, and `rh tasks phase 9` refuses a stale or missing one; reads the deliverable source per `project.deliverable` + `project.manuscript` (`MANUSCRIPT.*`, `REPORT.*`, `SLIDES.md`, `NOTES.md`, `LETTER.*` or `project.deliverable_file`); `--strict` also fails claims with no evidence line — the phase-8 gate |
+| `rh verify [FILE...] [--strict]` | pair every deliverable claim with the `evidence:` file it cites (plain, `//` Typst or `%` LaTeX comment), check its numbers against that file (printed decimals matched by half-up rounding, integers exact; figure citations and layout tokens exempt), and require a cited result to be registered, current and unchanged since it was produced (rule 7); expands Typst `#include` targets and accepts explicit files/globs; a clean run records the digest of every checked file in `.rh/verify.json`, so `rh status` reports the pass as stale once any source changes, and `rh tasks phase 9` refuses a stale or missing one; reads the deliverable source per `project.deliverable` + `project.manuscript` (`MANUSCRIPT.*`, `REPORT.*`, `SLIDES.md`, `NOTES.md`, `LETTER.*` or `project.deliverable_file`); `--strict` also fails claims with no evidence line — the phase-8 gate |
 | `rh data add RESULT --script FILE [--from DATASHEET] [--note] [--task ID] [--replaces OLD --reason WHY]` | register a produced result with its script and datasheet(s), hashing all of them; `--replaces` archives the old run, removes it from `results/` and keeps its record as `superseded` with the reason |
 | `rh data add RESULT --script FILE --reattest --reason WHY` | re-register the *same* result bytes after a script/datasheet edit (an assert, a speed-up): the prior hashes move into its `provenance` with the reason, instead of being overwritten silently |
-| `rh data check` / `rh data ls` | fail on an unregistered result, a changed result, a script or datasheet edited after the result, or a missing file; list the registry (`.rh/data.json`) |
+| `rh data add --batch FILE` | register a JSONL/JSON/CSV/TSV manifest in one locked load+save (cached hashing; valid rows saved, bad rows reported) |
+| `rh data check` / `rh data ls` | exit 0 clean, 1 on a changed result, a script/datasheet edited after the result, or a missing file, 2 on unregistered-only (advisory); human check streams and caps long unregistered lists (`--json` lists all); list the registry (`.rh/data.json`) |
 | `rh data drop RESULT --reason WHY` | retire a wrong result that has no successor: archived to `.rh/.bak/` when present, removed from `results/`, record kept as `superseded` with the reason (a missing file can still be retired) |
 | `rh learn topics` / `rh learn search <q> [--topic T] [--kind K]` | the global knowledge DB (`~/.config/rh-cli/knowledge.db`, SQLite): cross-project mistakes, learnings, user instructions and per-approach solution maps by `--topic` slug — not project markdown, never mixed |
 | `rh learn add mistake\|learning\|instruction --topic T "<title>" -m "<detail>" [--fix F] [--tag t]… [--learning\|--mistake ID]` | record one terse entry as it happens; warns on an exact-title duplicate in the topic (see `rh learn topics` first); trivial editing slips are not recorded |
@@ -244,21 +245,31 @@ State lives in plain files, not a database:
 
 ```
 <project>/
-  .rh/                env.json, ENVIRONMENT.md, CHECKLIST.md, HANDOFF.md, agents/, logs, tasks
+  papers/             downloaded PDFs (papr/Zotero or by hand; kept, never deleted by rh)
   src/                implementation
   results/            every number + the script that produced it, registered in .rh/data.json
-  papers/             downloaded PDFs (papr/Zotero or by hand; kept, never deleted by rh)
-  PROBLEM.md          purpose, goal, scope, success criteria, falsifier
-  OUTPUT_LAYOUT.md    output skeleton + patterns from comparable papers
-  PLAN.md             approved steps
-  STATUS.md           truth
-  LITERATURE.md       paper takes with DOI
-  GAPS.md             implementation sourcing + upstream gaps
-  the deliverable     phase-8 source named by project.deliverable (MANUSCRIPT.md by
-                      default; REPORT.*, SLIDES.md, NOTES.md, LETTER.* or the configured
-                      other file; .typ/.tex when project.manuscript is typst/latex —
-                      `rh info deliverable` gives the contract)
+  manuscript/         deliverable directories when the project uses one (report/, slides/ too)
+  .rh/                state and artifact markdown — everything else lives here:
+    env.json          the single config (rh env set)
+    ENVIRONMENT.md    tools and versions the user named
+    CHECKLIST.md      generated orchestrator to-do list
+    PROBLEM.md        purpose, goal, scope, success criteria, falsifier
+    PLAN.md           approved steps
+    STATUS.md         truth
+    LITERATURE.md     paper takes with DOI
+    OUTPUT_LAYOUT.md  output skeleton + patterns from comparable papers
+    GAPS.md           implementation sourcing + upstream gaps
+    ISSUES.md         open issues and defects met during the work
+    HANDOFF.md        the next session's first move
+    MANUSCRIPT.md     the deliverable source named by project.deliverable + project.manuscript
+                      (MANUSCRIPT.* / REPORT.* / SLIDES.md / NOTES.md / LETTER.*, or
+                      project.deliverable_file; a configured path with a directory,
+                      e.g. manuscript/main.typ, stays at root)
+    agents/ briefs/ reports/ logs/ notes/ tasks/ tmp/ data/ .bak/
+    workflow.drawio   the agent-authored workflow chart (or workflow.mmd, exported to workflow.png)
 ```
+
+Rule of thumb: `papers/`, `src/`, `results/` and deliverable directories stay at the project root; every other directory lives under `.rh/`.
 
 `.rh/env.json` is the single config file — `rh env set` writes it, `rh env show`
 reads it. `.rh/ENVIRONMENT.md` holds the phase-2 environment notes, and

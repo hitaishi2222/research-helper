@@ -20,9 +20,13 @@ except ImportError:  # pragma: no cover - Windows
 RH_DIR = ".rh"
 LOCK_FILE = ".lock"
 
-# Files kept under .rh/ (clean workspace). src/, results/, papers/ stay at root.
+# Files kept under .rh/ (clean workspace). Project directories — papers/, src/,
+# results/, manuscript/, report/, slides/ — stay at the root; every other
+# directory lives under .rh/ (agents/, briefs/, reports/, logs/, notes/, tasks/,
+# tmp/, data/, .bak/). Workflow diagrams are `.rh/workflow.*`.
 RH_ARTIFACTS = {
     "ENVIRONMENT.md": "environment_md",
+    "CHECKLIST.md": "checklist_md",
     "PROBLEM.md": "problem_md",
     "PLAN.md": "plan_md",
     "STATUS.md": "status_md",
@@ -30,6 +34,7 @@ RH_ARTIFACTS = {
     "LITERATURE.md": "literature_md",
     "OUTPUT_LAYOUT.md": "output_layout_md",
     "GAPS.md": "gaps_md",
+    "ISSUES.md": "issues_md",
     "MANUSCRIPT.md": "manuscript_md",
 }
 
@@ -162,9 +167,15 @@ def archive_tree(root: Path, src: Path) -> Path:
 
 
 def ensure_layout(root: Path) -> Path:
-    """Create .rh/ subfolders. Returns the .rh path."""
+    """Create the project layout. Returns the .rh path.
+
+    Root: `src/`, `results/`, `papers/` (and deliverable directories such as
+    `manuscript/`, `report/`, `slides/`). Everything else — state, logs, notes,
+    briefs, reports, task scratch, data inputs, backups and workflow diagrams —
+    lives under `.rh/`.
+    """
     d = rh_dir(root)
-    for sub in ("logs", "notes", "tasks", "tmp", "briefs", "reports"):
+    for sub in ("logs", "notes", "tasks", "tmp", "briefs", "reports", "data"):
         (d / sub).mkdir(parents=True, exist_ok=True)
     (root / "src").mkdir(parents=True, exist_ok=True)
     (root / "results").mkdir(parents=True, exist_ok=True)
@@ -212,15 +223,19 @@ def env_md(root: Path) -> Path:
 
 
 def artifact_path(root: Path, name: str) -> Path:
-    """Where SKILL.md artifact `name` lives: .rh/<name> if root has .rh, else root/<name>.
+    """Canonical location of SKILL.md artifact `name`.
 
-    Migration-safe: if the artifact already exists at root and not in .rh,
-    callers should read from root and write through to .rh (or keep both in
-    sync). Prefer .rh when initialized.
+    Every artifact markdown file lives under `.rh/` when the project is
+    initialized: `ENVIRONMENT.md`, `CHECKLIST.md`, `PROBLEM.md`, `PLAN.md`,
+    `STATUS.md`, `HANDOFF.md`, `LITERATURE.md`, `OUTPUT_LAYOUT.md`, `GAPS.md`,
+    `ISSUES.md`, and the default deliverable source (`MANUSCRIPT.*`,
+    `REPORT.*`, `SLIDES.md`, `NOTES.md`, `LETTER.*`). A configured
+    `project.deliverable_file` that names a directory (`manuscript/main.typ`,
+    `report/main.typ`, …) stays at the project root. Workflow diagrams live
+    under `.rh/workflow.*`.
 
-    ENVIRONMENT.md is always in .rh/ when initialized. `DELIVERABLE` is not a
-    file name: it is the shared contract key, so it resolves through
-    `config.deliverable_filename` (manuscript/report/slides/notes/letter/other).
+    `DELIVERABLE` is not a file name: it resolves through
+    `config.deliverable_filename`.
     """
     if name == "ENVIRONMENT.md":
         return environment_md(root)
@@ -230,12 +245,33 @@ def artifact_path(root: Path, name: str) -> Path:
         from . import config  # local: config imports paths would be circular
 
         name = config.deliverable_filename(config.load_env(root))
+    if Path(name).parent != Path("."):
+        return root / name
 
     in_rh = rh_dir(root) / name
     legacy = root / name
-    if in_rh.exists():
+    if name == "CHECKLIST.md":
         return in_rh
-    if legacy.exists():
-        return legacy
-    # new artifacts go in .rh/ when initialized
+    # new artifacts go in .rh/ when initialized; only an uninitialized workspace
+    # keeps them at the root
     return in_rh if rh_dir(root).exists() else legacy
+
+
+def artifact_read_path(root: Path, name: str) -> Path:
+    """Existing artifact path: canonical `.rh/` first, then a legacy root copy.
+
+    A project initialized before the layout rule may still hold `PROBLEM.md`,
+    `PLAN.md` and friends at the root. Reads stay migration-safe, while new
+    writes always go to `artifact_path` (`.rh/` when initialized).
+    """
+    canonical = artifact_path(root, name)
+    if canonical.exists():
+        return canonical
+    if name == "DELIVERABLE":
+        from . import config
+
+        name = config.deliverable_filename(config.load_env(root))
+    legacy = root / name
+    if legacy != canonical and legacy.exists():
+        return legacy
+    return canonical

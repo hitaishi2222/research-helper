@@ -45,7 +45,11 @@ def deliverable_paths(value: str | list | None) -> list[str]:
         return []
     if isinstance(value, list):
         return [str(v).strip() for v in value if str(v).strip()]
-    return [part.strip() for part in re.split(r"[;,]|\n", str(value)) if part.strip()]
+    return [
+        part.strip()
+        for part in re.split(r"[;,]|\n|\s\+\s+", str(value))
+        if part.strip()
+    ]
 
 
 def _not_before_task(task: dict) -> float | None:
@@ -65,7 +69,7 @@ def check(root: Path, env: dict | None = None) -> dict:
     board = store.current_phase()
     gate = config.phase_gate(root, env)
     try:
-        status_text = paths.artifact_path(root, "STATUS.md").read_text(
+        status_text = paths.artifact_read_path(root, "STATUS.md").read_text(
             encoding="utf-8", errors="replace"
         )
     except OSError:
@@ -190,7 +194,13 @@ def check(root: Path, env: dict | None = None) -> dict:
     open_roles = {str(r.get("role") or "") for r in open_agents}
     working = [t for t in store.list() if t.get("state") == "working"]
     working_owners = {str(t.get("owner") or "") for t in working}
+    agents_cfg = env.get("agents") or {}
+    single_session = agents_cfg.get("count", 1) == 1
     for task in working:
+        # With count=1 the Orchestrator wears the working role's hat; no separate
+        # agent exists to open for the task (SKILL.md §5).
+        if single_session:
+            continue
         if str(task.get("owner") or "") not in open_roles:
             add(
                 f"working-without-agent:{task['id']}",

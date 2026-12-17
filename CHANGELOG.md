@@ -4,6 +4,49 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 [Keep a Changelog](https://keepachangelog.com/1.1.0/); this project uses
 [semantic versioning](https://semver.org/).
 
+## [0.3.2] — 2026-12-17
+
+### Added
+
+- **Clear project path layout**: artifact markdown (`.rh/ENVIRONMENT.md`,
+  `.rh/CHECKLIST.md`, `.rh/PROBLEM.md`, `.rh/PLAN.md`, `.rh/STATUS.md`,
+  `.rh/HANDOFF.md`, `.rh/LITERATURE.md`, `.rh/OUTPUT_LAYOUT.md`,
+  `.rh/GAPS.md`, `.rh/ISSUES.md`, the deliverable source) lives under `.rh/`;
+  `papers/`, `src/`, `results/` and deliverable directories stay at the root;
+  workflow diagrams stay under `.rh/`. A legacy root artifact is still read and
+  `rh add` writes through to `.rh/`. `rh info CHECKLIST.md` and
+  `rh info ISSUES.md` now resolve.
+- **`rh verify [FILE...]`** verifies explicit files/globs and expands Typst
+  `#include` targets recursively, so a multi-file paper's tables and captions
+  are gated; the pass records the digest of every checked file.
+- **`rh data add --batch FILE`** (JSONL/JSON/CSV/TSV manifest) registers thousands
+  of results in one locked load/save with cached script/datasheet hashes and
+  per-row error reporting; `DataStore.add_many` exposes the same in-process API.
+  `rh data check` now streams its human output and caps the unregistered list.
+- `rh learn serve`: the database view gained sorting, a topic filter,
+  clickable rows, search highlighting, keyboard navigation (`j`/`k`, Enter,
+  `n`), an updated column, sticky header and entry actions in the peek modal.
+
+### Fixed
+
+- `rh tasks set <id> --phase N` moves a task between phases in place.
+- `rh preflight` no longer warns a `working` task has no open agent when
+  `agents.count=1` (the Orchestrator wears the role), and splits ` + `-joined
+  deliverables like `,`-separated ones.
+- `rh tasks phase N` no longer prints the "skipping ahead" warning for the
+  phase being exited when its gate is met.
+- `rh checklist`: `setup-data` summarizes the unregistered population with a
+  count and `rh data check` pointer instead of one huge line; `setup-rh-version`
+  accepts any prose `rh X.Y.Z` shape and takes the newest recorded version; the
+  history cap counts dated `## YYYY-MM-DD` entries as well as `history:` bullets.
+- `rh verify` keeps an unchanged clean pass's `.rh/verify.json` timestamp and
+  mtime instead of re-timing it on every run.
+- `rh data check` separates severities by exit code: 1 broken links (blocking),
+  2 unregistered-only (advisory); writes are atomic under the project lock.
+- Graphiker role and SKILL.md now make the `drawio-design` skill's style-guide
+  gate, visual-type reference/example, node/arrow budgets, `ddio.py` builder,
+  `check_drawio.py` and rendered preview mandatory for `.drawio` work.
+
 ## [0.3.1] — 2026-12-16
 
 ### Added

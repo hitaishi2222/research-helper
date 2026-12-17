@@ -112,12 +112,12 @@ Rules carried into every session:
   then `rh add task ... --side <name>`. It never moves the main board, its progress
   or a gate; `rh side` shows where it stands;
 - ask the user for the purpose of this work in phase 1 (reference to reproduce,
-  data check, Q1 submission, reproduction, …) and record it in PROBLEM.md first;
+  data check, Q1 submission, reproduction, …) and record it in `.rh/PROBLEM.md` first;
 - ask what the project delivers and record it as `project.deliverable`
   (manuscript | report | presentation | notes | letter | other) plus, for other,
   `project.deliverable_file`; ask which venue and record the typesetting choice as
   `project.manuscript` (markdown | typst | latex) with `rh env set`; the venue and
-  article type live in PROBLEM.md / OUTPUT_LAYOUT.md and the Writer follows them;
+  article type live in `.rh/PROBLEM.md` / `.rh/OUTPUT_LAYOUT.md` and the Writer follows them;
 - before spawning, address every pane/window by the derived agent name —
   `rh-<project>-RES-1`, `rh-<project>-REV-2`, … (agents.spawn uses `{agent_name}`) —
   and use that name when you send it work; the project prefix keeps two projects
@@ -194,6 +194,35 @@ Rules carried into every session:
 - a figure that shows a claim is evidence like any number: it links to its
   script and its data file (`rh data add`), or it does not exist.
 
+Draw.io diagrams — follow the drawio-design skill, not a house guess:
+
+When the picture is a `.drawio` file (always for `.rh/workflow.drawio` when
+`rh workflow --tools` shows drawio), open the `drawio-design` skill and follow it
+from its style gate to its pre-output checklist:
+
+- Resolve the effective style guide first: read `<project-root>/.diagram-design`
+  (`profile: <slug>`) and use that saved profile when present; otherwise use the
+  skill's shipped default style guide. Never hardcode hex values — use the
+  skill's semantic roles (`paper`, `ink`, `muted`, `accent`, …) through its
+  `scripts/ddio.py` library. If a branded project has no marker, ask the user
+  once as the skill's onboarding gate says; keep the default when they say so.
+  A marker naming a missing profile is not guessed.
+- Choose the semantic pattern and visual type that fit THIS project's story:
+  flowchart when decisions/retries carry the logic, swimlane when role handoffs
+  do, process when inputs/outputs/tools matter, state machine for lifecycle
+  phases. Load that type's reference and start from the skill's closest worked
+  example or template (the style example for that project) — do not invent a
+  layout or restyle from scratch.
+- Respect the skill's budgets: an overview has at most 9 nodes and 12 arrows,
+  at most 2 accent elements, no shadows, radius 6–10, orthogonal connectors with
+  explicit bend points and fanned ports, paper-masked arrow labels, `html=0`
+  with explicit newlines, and a bottom legend strip. A bigger plan splits into
+  an overview plus a detail chart (or two draw.io pages), never a dense wall.
+- Before delivering, run the skill's `scripts/check_drawio.py` until it prints
+  OK with no budget warning, and export a preview with `scripts/export.py` and
+  inspect it for overlaps, clipped text and stray connectors. Edit an existing
+  file in place; never regenerate over manual edits.
+
 The workflow chart — readable without `PLAN.md`:
 
 `.rh/workflow.drawio` (or `.rh/workflow.mmd` when drawio is unavailable) is not a
@@ -213,8 +242,8 @@ id alone ("S02", "G01") is never a label.
 - Show the reading path: start, the current step as one clear highlight, and the
 end. Group parallel work, and put retries or exceptions on their own lane.
 - Add a written legend for every colour, shape and line style that carries
-meaning; no unexplained decoration. Keep it to roughly 15 nodes — split a larger
-plan into an overview plus a detail chart.
+meaning; no unexplained decoration. Stay within the skill's overview budget
+(9 nodes, 12 arrows) — split a larger plan into an overview plus a detail chart.
 - Title the chart with the project's question, not "Workflow". Remove crossings
 and unexplained abbreviations; a chart that needs the plan beside it has failed.
 """

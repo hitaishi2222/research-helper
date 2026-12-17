@@ -58,23 +58,26 @@ INDEX = """<!doctype html>
  .stats { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end }
  .stat { background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:4px 10px; font-size:13px; color:var(--muted); white-space:nowrap }
  .stat b { color:var(--ink); font-weight:650 }
- .shell { display:grid; grid-template-columns:220px minmax(0,1fr); gap:20px; max-width:1360px; margin:0 auto; padding:20px 24px 48px }
- aside { position:sticky; top:80px; align-self:start; max-height:calc(100vh - 100px); overflow:auto; padding:4px 4px 4px 0 }
+ .shell { display:grid; grid-template-columns:236px minmax(0,1fr); gap:22px; max-width:1440px; margin:0 auto; padding:20px 24px 48px }
+ aside { position:sticky; top:78px; align-self:start; max-height:calc(100vh - 100px); overflow:auto; padding:4px 4px 4px 0 }
  .sidehead { padding:6px 10px 8px; font-size:12px; font-weight:650; letter-spacing:.08em; text-transform:uppercase; color:var(--muted) }
+ .topicfilter { width:100%; margin:0 0 8px; padding:7px 10px; font-size:13px; background:var(--panel) }
  .topiclist { display:flex; flex-direction:column; gap:2px }
  .topic { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; padding:7px 10px; border:0; border-radius:8px; background:transparent; color:var(--ink); text-align:left; cursor:pointer; font:14px/1.35 inherit }
  .topic:hover { background:var(--soft) }
  .topic[aria-pressed="true"] { background:var(--accent-soft); color:var(--accent); font-weight:600 }
  .topic span:last-child { color:var(--muted); font-size:12.5px; font-variant-numeric:tabular-nums }
  main { min-width:0 }
- .toolbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:14px }
- .tabs { display:flex; gap:4px; padding:3px; background:var(--soft); border-radius:10px }
- .tabs button { border:0; background:transparent; color:var(--muted); padding:7px 11px; border-radius:8px; cursor:pointer; font:14px/1.2 inherit; font-weight:550; white-space:nowrap }
+ .toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:14px }
+ .tabs { display:flex; gap:3px; padding:3px; background:var(--soft); border-radius:10px }
+ .tabs button { border:0; background:transparent; color:var(--muted); padding:6px 9px; border-radius:8px; cursor:pointer; font:13.5px/1.2 inherit; font-weight:550; white-space:nowrap }
  .tabs button:hover { color:var(--ink) }
  .tabs button[aria-selected="true"] { background:var(--panel); color:var(--ink); box-shadow:0 1px 3px #0000001a }
  .tabs .count { color:var(--muted); font-weight:500; font-size:12px; margin-left:3px }
- .searchbox { position:relative; flex:1 1 220px; min-width:190px; max-width:420px }
+ .searchbox { position:relative; flex:1 1 150px; min-width:150px; max-width:360px }
  .searchbox input { width:100%; padding:9px 32px 9px 12px }
+ select.sort { padding:7px 8px; font-size:13px; color:var(--muted); background:var(--panel); min-width:118px }
+ #new { padding:8px 12px; white-space:nowrap }
  .searchbox kbd { position:absolute; right:9px; top:50%; transform:translateY(-50%); font:11px/1 ui-monospace,monospace; color:var(--muted); border:1px solid var(--line); border-radius:5px; padding:3px 5px; background:var(--panel) }
  button, select, input, textarea { font:inherit; padding:9px 11px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:inherit }
  input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible { outline:2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset:1px }
@@ -83,28 +86,34 @@ INDEX = """<!doctype html>
  button.primary:hover { filter:brightness(1.05) }
  button.ghost { background:transparent }
  button.ghost:hover { background:var(--soft) }
- .switch { display:flex; align-items:center; gap:7px; color:var(--muted); font-size:14px; white-space:nowrap; cursor:pointer; user-select:none }
+ .switch { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:13px; white-space:nowrap; cursor:pointer; user-select:none }
  .switch input { width:16px; height:16px; accent-color:var(--accent); padding:0 }
  .summaryline { display:flex; align-items:center; gap:8px; min-height:22px; margin:0 0 9px 2px; color:var(--muted); font-size:13.5px }
  .summaryline strong { color:var(--ink); font-weight:600 }
- .tablewrap { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); box-shadow:0 1px 2px #0000000a; overflow:hidden }
+ .tablewrap { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); box-shadow:0 1px 2px #0000000a; overflow-y:auto; overflow-x:hidden; max-height:calc(100vh - 250px) }
  table { border-collapse:collapse; width:100%; table-layout:fixed }
- th { text-align:left; padding:11px 14px; border-bottom:1px solid var(--line); background:color-mix(in srgb, var(--soft) 55%, var(--panel)); color:var(--muted); font-size:12px; font-weight:650; letter-spacing:.07em; text-transform:uppercase }
- th.idcol { width:60px } th.kindcol { width:90px } th.topiccol { width:160px } th.actionscol { width:210px }
- td { padding:13px 14px; border-bottom:1px solid var(--line); vertical-align:top }
+ thead th { position:sticky; top:0; z-index:2; text-align:left; padding:11px 14px; border-bottom:1px solid var(--line); background:color-mix(in srgb, var(--soft) 55%, var(--panel)); color:var(--muted); font-size:12px; font-weight:650; letter-spacing:.07em; text-transform:uppercase; backdrop-filter:blur(6px) }
+ th.idcol { width:54px } th.kindcol { width:88px } th.topiccol { width:142px } th.datecol { width:98px } th.actionscol { width:226px }
+ td { padding:12px 12px; border-bottom:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere }
  tr:last-child td { border-bottom:0 }
- tbody tr { transition:background .12s ease }
+ tbody tr { transition:background .12s ease; cursor:pointer }
  tbody tr:hover { background:color-mix(in srgb, var(--soft) 42%, transparent) }
- tr.retired { opacity:.62 }
+ tbody tr.selected { background:var(--accent-soft) }
+ tbody tr.retired { opacity:.62 }
+ mark { background:color-mix(in srgb, var(--warn) 26%, transparent); color:inherit; border-radius:3px; padding:0 1px }
+ .datechip { color:var(--muted); font-size:12.5px; font-variant-numeric:tabular-nums; white-space:nowrap }
+ .kbdhint { color:var(--muted); font-size:12px; margin:0 0 10px 2px }
  .idchip { font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--muted) }
  .kindtag, .tag { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--line); border-radius:999px; padding:1px 8px; font-size:12px; line-height:1.6; color:var(--muted); background:var(--soft); white-space:nowrap }
+ .tag { white-space:normal; overflow-wrap:anywhere; text-align:left }
+ .tags { max-width:100% }
  .kindtag { color:var(--accent); background:var(--accent-soft); border-color:transparent; font-weight:600; text-transform:capitalize }
  .titleline { font-weight:620; line-height:1.4; overflow-wrap:anywhere }
  .excerpt { margin-top:3px; color:var(--muted); font-size:14px; line-height:1.5; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; white-space:pre-wrap }
  .tags { display:flex; gap:5px; flex-wrap:wrap; margin-top:7px }
  .retiredtag { color:var(--danger); background:var(--danger-soft); border-color:transparent }
  .actions { display:flex; gap:5px; justify-content:flex-end; flex-wrap:wrap }
- .actions button { padding:5px 8px; font-size:12.5px; background:transparent; border-color:transparent; color:var(--muted) }
+ .actions button { padding:4px 6px; font-size:12px; background:transparent; border-color:transparent; color:var(--muted) }
  .actions button:hover { background:var(--soft); color:var(--ink); border-color:var(--line) }
  .actions button.danger { color:var(--danger) }
  .actions button.danger:hover { background:var(--danger-soft); border-color:transparent }
@@ -148,10 +157,12 @@ INDEX = """<!doctype html>
    .topic span:last-child { display:none }
    header { padding:12px 14px }
    .stats { display:none }
-   .idcol, .kindcol { display:none }
+   .idcol, .kindcol, .datecol { display:none }
    td, th { padding:11px 10px }
    th.topiccol { width:110px }
    th.actionscol { width:auto }
+   .tablewrap { max-height:none }
+   .toolbar .sort { order:9; flex:1 1 140px }
    .formgrid { grid-template-columns:1fr; gap:4px }
    .formgrid label { padding-top:10px }
  }
@@ -162,6 +173,7 @@ INDEX = """<!doctype html>
    tbody tr { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); margin-bottom:10px; padding:4px 0 }
    td { border:0; padding:6px 13px }
    td.topiccol, th.topiccol { width:auto }
+   td.datecol { display:block; padding-top:0; color:var(--muted); font-size:12px }
    td.actions { justify-content:flex-start }
    .actions { justify-content:flex-start; padding-bottom:8px }
  }
@@ -179,15 +191,23 @@ INDEX = """<!doctype html>
 <div class="shell">
  <aside>
    <div class="sidehead">Topics</div>
+   <input id="topicq" class="topicfilter" placeholder="Filter topics" aria-label="Filter topics">
    <div class="topiclist" id="topics"></div>
  </aside>
  <main>
    <div class="toolbar">
      <div class="tabs" id="tabs" role="tablist" aria-label="Entry kind"></div>
      <div class="searchbox">
-       <input id="q" placeholder="Search title, detail, tags…" aria-label="Search entries">
+       <input id="q" placeholder="Search entries…" aria-label="Search title, detail, tags" title="Search title, detail and tags">
        <kbd>/</kbd>
      </div>
+     <select id="sort" class="sort" aria-label="Sort entries">
+       <option value="updated-desc">Newest first</option>
+       <option value="updated-asc">Oldest first</option>
+       <option value="id-desc">Highest id</option>
+       <option value="title-asc">Title A–Z</option>
+       <option value="topic-asc">Topic A–Z</option>
+     </select>
      <label class="switch"><input type="checkbox" id="retired"> Show retired</label>
      <span style="flex:1"></span>
      <button class="primary" id="new">+ New entry</button>
@@ -195,10 +215,11 @@ INDEX = """<!doctype html>
    <div class="summaryline" id="summary"></div>
    <div class="tablewrap">
      <table>
-       <thead><tr><th class="idcol">id</th><th class="kindcol">kind</th><th class="topiccol">topic</th><th>problem / title</th><th class="actionscol"></th></tr></thead>
-       <tbody id="rows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+       <thead><tr><th class="idcol">id</th><th class="kindcol">kind</th><th class="topiccol">topic</th><th>problem / title</th><th class="datecol">updated</th><th class="actionscol"></th></tr></thead>
+       <tbody id="rows"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
      </table>
    </div>
+   <div class="kbdhint">Shortcuts: <kbd>/</kbd> search · <kbd>j</kbd>/<kbd>k</kbd> move · <kbd>enter</kbd> open · <kbd>n</kbd> new · <kbd>esc</kbd> close</div>
  </main>
 </div>
 <dialog id="form">
@@ -213,7 +234,7 @@ INDEX = """<!doctype html>
 <script>
 const TOKEN = "%%TOKEN%%";
 const KINDS = ["mistake", "learning", "instruction", "map"];
-const STATE = { kind: "mistake", editing: null, topic: "", rows: [], topics: [] };
+const STATE = { kind: "mistake", editing: null, topic: "", rows: [], topics: [], selected: null };
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -252,11 +273,14 @@ function renderTabs() {
 
 function renderTopics() {
   const total = STATE.topics.reduce((n, t) => n + t.mistakes + t.learnings + t.instructions + t.map, 0);
+  const needle = $("topicq").value.trim().toLowerCase();
+  const shown = STATE.topics.filter((t) => !needle || t.topic.toLowerCase().includes(needle));
   const items = [
     `<button class="topic" data-topic="" aria-pressed="${STATE.topic === ""}"><span>All topics</span><span>${total}</span></button>`,
-    ...STATE.topics.map((t) => {
+    ...shown.map((t) => {
       const n = t.mistakes + t.learnings + t.instructions + t.map;
-      return `<button class="topic" data-topic="${esc(t.topic)}" aria-pressed="${STATE.topic === t.topic}"><span>${esc(t.topic)}</span><span>${n}</span></button>`;
+      const active = STATE.topic === t.topic;
+      return `<button class="topic" data-topic="${esc(t.topic)}" aria-pressed="${active}"><span>${esc(t.topic)}</span><span>${n}</span></button>`;
     }),
   ];
   $("topics").innerHTML = items.join("");
@@ -290,9 +314,44 @@ function excerpt(e) {
   return e.detail || "";
 }
 
+function marked(text, query) {
+  const raw = String(text ?? "");
+  const q = query.trim();
+  if (!q) return esc(raw);
+  const lower = raw.toLowerCase();
+  const needle = q.toLowerCase();
+  let out = "", pos = 0, at = lower.indexOf(needle);
+  while (at !== -1) {
+    out += esc(raw.slice(pos, at)) + `<mark>${esc(raw.slice(at, at + q.length))}</mark>`;
+    pos = at + q.length;
+    at = lower.indexOf(needle, pos);
+  }
+  return out + esc(raw.slice(pos));
+}
+
+function sortRows(rows) {
+  const mode = $("sort").value;
+  const titleOf = (e) => (e.kind === "map" ? e.problem : e.title) || "";
+  const cmps = {
+    "updated-desc": (a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")) || b.id - a.id,
+    "updated-asc": (a, b) => String(a.updated_at || "").localeCompare(String(b.updated_at || "")) || a.id - b.id,
+    "id-desc": (a, b) => b.id - a.id,
+    "title-asc": (a, b) => titleOf(a).localeCompare(titleOf(b)) || a.id - b.id,
+    "topic-asc": (a, b) => a.topic.localeCompare(b.topic) || titleOf(a).localeCompare(titleOf(b)),
+  };
+  return [...rows].sort(cmps[mode] || cmps["updated-desc"]);
+}
+
+function formatDate(value) {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value).slice(0, 10);
+  return d.toISOString().slice(0, 10);
+}
+
 function renderRows() {
-  const rows = STATE.rows;
   const query = $("q").value.trim();
+  const rows = sortRows(STATE.rows);
   const filtered = STATE.topic || query;
   $("summary").innerHTML = query
     ? `<strong>${rows.length}</strong> match${rows.length === 1 ? "" : "es"} in ${STATE.kind}s for “${esc(query)}”${STATE.topic ? ` in <strong>${esc(STATE.topic)}</strong>` : ""}`
@@ -300,23 +359,25 @@ function renderRows() {
       ? `<strong>${rows.length}</strong> ${STATE.kind}${rows.length === 1 ? "" : "s"}${STATE.topic ? ` in <strong>${esc(STATE.topic)}</strong>` : ""}`
       : `<strong>${rows.length}</strong> ${STATE.kind}${rows.length === 1 ? "" : "s"}`;
   if (!rows.length) {
-    $("rows").innerHTML = `<tr><td colspan="5" class="empty"><b>Nothing here yet</b>${query ? "Try a different search or topic." : `Add the first ${STATE.kind}.`}</td></tr>`;
+    $("rows").innerHTML = `<tr><td colspan="6" class="empty"><b>Nothing here yet</b>${query ? "Try a different search or topic." : `Add the first ${STATE.kind}.`}</td></tr>`;
     return;
   }
+  if (!rows.some((r) => String(r.id) === String(STATE.selected))) STATE.selected = rows[0]?.id ?? null;
   $("rows").innerHTML = rows.map((e) => {
     const title = e.kind === "map" ? e.problem : e.title;
     const retired = e.state === "retired";
-    return `<tr class="${retired ? "retired" : ""}">
+    return `<tr data-id="${e.id}" class="${retired ? "retired" : ""}${String(e.id) === String(STATE.selected) ? " selected" : ""}">
       <td><span class="idchip">#${e.id}</span></td>
-      <td><span class="kindtag">${esc(e.kind)}</span></td>
+      <td><span class="kindtag kind-${esc(e.kind)}">${esc(e.kind)}</span></td>
       <td>${esc(e.topic)}</td>
       <td>
-        <div class="titleline">${esc(title)}</div>
-        <div class="excerpt">${esc(excerpt(e))}</div>
-        ${e.fix && e.kind !== "map" ? `<div class="tags"><span class="tag">fix: ${esc(e.fix)}</span></div>` : ""}
+        <div class="titleline">${marked(title, query)}</div>
+        <div class="excerpt">${marked(excerpt(e), query)}</div>
+        ${e.fix && e.kind !== "map" ? `<div class="tags"><span class="tag">fix: ${marked(e.fix, query)}</span></div>` : ""}
         ${tagsHtml(e)}
         ${retired ? `<div class="tags"><span class="tag retiredtag">retired: ${esc(e.retire_reason)}</span></div>` : ""}
       </td>
+      <td class="datecol"><span class="datechip">${esc(formatDate(e.updated_at))}</span></td>
       <td class="actions">
         <div class="actions">
           <button type="button" data-act="view" data-id="${e.id}">view</button>
@@ -327,13 +388,22 @@ function renderRows() {
       </td>
     </tr>`;
   }).join("");
+  for (const tr of $("rows").querySelectorAll("tr[data-id]")) {
+    const e = rows.find((r) => String(r.id) === tr.dataset.id);
+    if (!e) continue;
+    tr.onclick = () => { STATE.selected = e.id; renderRows(); peek(e); };
+  }
   for (const b of $("rows").querySelectorAll("button[data-act]")) {
     const e = rows.find((r) => String(r.id) === b.dataset.id);
     if (!e) continue;
-    if (b.dataset.act === "view") b.onclick = () => peek(e);
-    if (b.dataset.act === "edit") b.onclick = () => edit(e);
-    if (b.dataset.act === "retire") b.onclick = () => retire(e);
-    if (b.dataset.act === "del") b.onclick = () => remove(e);
+    b.onclick = (ev) => {
+      ev.stopPropagation();
+      STATE.selected = e.id;
+      if (b.dataset.act === "view") peek(e);
+      if (b.dataset.act === "edit") edit(e);
+      if (b.dataset.act === "retire") retire(e);
+      if (b.dataset.act === "del") remove(e);
+    };
   }
 }
 
@@ -356,7 +426,7 @@ async function load() {
     STATE.rows = rows;
     renderRows();
   } catch (err) {
-    $("rows").innerHTML = `<tr><td colspan="5" class="empty"><b>Could not load entries</b>${esc(err.message)}</td></tr>`;
+    $("rows").innerHTML = `<tr><td colspan="6" class="empty"><b>Could not load entries</b>${esc(err.message)}</td></tr>`;
     toast(err.message);
   } finally {
     $("rows").classList.remove("loading");
@@ -414,10 +484,21 @@ async function showEntry(kind, id) {
     ${line("recorded", esc(x.created_at))}
     ${line("updated", esc(x.updated_at))}
   </div>`;
+  html += `<div class="formfoot peekactions">
+    <button type="button" class="ghost" id="peekcopy">copy #${x.id}</button>
+    <span style="flex:1"></span>
+    <button type="button" class="ghost" id="peekedit">edit</button>
+    ${x.state === "retired" ? "" : `<button type="button" class="ghost" id="peekretire">retire</button>`}
+    <button type="button" class="ghost danger" id="peekdel">delete</button>
+  </div>`;
   $("peektitle").textContent = x.kind === "map" ? x.problem : x.title;
   $("peekBody").innerHTML = html;
   for (const b of $("peekBody").querySelectorAll(".linkrow"))
     b.onclick = () => showEntry(b.dataset.kind, b.dataset.id).catch((err) => toast(err.message));
+  $("peekcopy").onclick = () => navigator.clipboard?.writeText(`${x.kind}#${x.id}`).then(() => toast(`Copied ${x.kind}#${x.id}`, "ok")).catch(() => toast("copy failed"));
+  $("peekedit").onclick = () => { $("peek").close(); edit(x); };
+  if ($("peekretire")) $("peekretire").onclick = () => { $("peek").close(); retire(x); };
+  $("peekdel").onclick = () => { $("peek").close(); remove(x); };
   if (!$("peek").open) $("peek").showModal();
 }
 
@@ -517,11 +598,28 @@ $("peekclose").onclick = () => $("peek").close();
 for (const dlg of [$("form"), $("peek")])
   dlg.addEventListener("click", (ev) => { if (ev.target === dlg) dlg.close(); });
 $("retired").onchange = load;
+$("sort").onchange = renderRows;
+$("topicq").oninput = renderTopics;
 let timer;
 $("q").oninput = () => { clearTimeout(timer); timer = setTimeout(load, 180); };
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "/" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) {
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "");
+  if (ev.key === "/" && !typing) {
     ev.preventDefault(); $("q").focus();
+  } else if (!typing && !$("form").open && !$("peek").open && (ev.key === "j" || ev.key === "k")) {
+    const rows = sortRows(STATE.rows);
+    if (!rows.length) return;
+    ev.preventDefault();
+    const at = Math.max(0, rows.findIndex((r) => String(r.id) === String(STATE.selected)));
+    const next = rows[Math.max(0, Math.min(rows.length - 1, at + (ev.key === "j" ? 1 : -1)))];
+    STATE.selected = next.id;
+    renderRows();
+    $("rows").querySelector(`tr[data-id="${next.id}"]`)?.scrollIntoView({ block: "nearest" });
+  } else if (!typing && !$("form").open && !$("peek").open && ev.key === "Enter" && STATE.selected != null) {
+    const e = STATE.rows.find((r) => String(r.id) === String(STATE.selected));
+    if (e) { ev.preventDefault(); peek(e); }
+  } else if (!typing && !$("form").open && !$("peek").open && ev.key.toLowerCase() === "n") {
+    ev.preventDefault(); blank();
   }
 });
 renderTabs();

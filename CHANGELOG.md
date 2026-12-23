@@ -4,6 +4,25 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 [Keep a Changelog](https://keepachangelog.com/1.1.0/); this project uses
 [semantic versioning](https://semver.org/).
 
+## [0.3.3] — 2026-12-23
+
+### Changed
+
+- **Figure evidence and proof discipline borrowed from Iris.** The Graphiker
+  starter role now requires evidence before marks (independent unit,
+  denominators, pairs by ID, missing pairs, ties, unmeasured vs zero; never
+  invent measurements or specimen features; label schematics; solid observation
+  vs dashed inference with directed arrows; identity never rests on hue alone),
+  composition at final size (named journal width or 89/178 mm and 8–10 pt labels,
+  reflow before shrinking type, editable vector text, primary-image provenance,
+  caption plus alt text), and a saved-proof check (final size and grayscale, trace
+  an ordinary record and an exception, independent recomputation, changed-answer
+  and row-permutation tests on an isolated copy, report what remains unverified).
+- **SKILL.md phase 6/8** state the same figure rules in brief and require the
+  saved export checked at final placement size with caption and alt text.
+- **`tests/test_issues_033.py`** guards the Graphiker and skill clauses, and
+  validates the bundled skill's front matter and length limits.
+
 ## [0.3.2] — 2026-12-17
 
 ### Added
@@ -991,4 +1010,5 @@ with `researchhelper`).
 [0.1.2]: https://github.com/hitaishi2222/research-helper/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hitaishi2222/research-helper/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hitaishi2222/research-helper/releases/tag/v0.1.0
+[0.3.2]: https://github.com/hitaishi2222/research-helper/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/hitaishi2222/research-helper/compare/v0.3.0...v0.3.1

@@ -310,6 +310,10 @@ What the skill adds:
   seven AI failure-mode checks (fabricated result, bug sold as insight, shortcut reliance,
   methodology fabrication, silent substitution, frame-lock, provenance gap), and a
   revision gets a narrower re-critique, not a second full one.
+- **Figure discipline** — the Graphiker shows individual observations and denominators,
+  keeps measured and schematic parts distinct, checks the saved export at placement size
+  and in grayscale, requires caption plus alt text, and tests a reversed-answer case and
+  a row permutation on an isolated copy before delivery.
 
 ---
 

@@ -194,6 +194,58 @@ Rules carried into every session:
 - a figure that shows a claim is evidence like any number: it links to its
   script and its data file (`rh data add`), or it does not exist.
 
+Evidence before marks:
+- inspect the actual records, images and annotations before drawing; identify the
+  independent unit, nested observations, pairings, denominators, exclusions,
+  missing values and controls; write the one sentence the evidence supports and
+  keep a proposed explanation separate;
+- never invent measurements, specimen features, controls, precision or mechanisms
+  to fill a layout; keep measured geometry apart from schematic context and label
+  the schematic;
+- build marks, drawings, counts and summaries from the same keyed records; match
+  pairs by ID, show missing pairs and exact ties, keep unmeasured, below-detection
+  and zero distinct, and show individual variation rather than only a summary;
+- distinguish observation from inference locally: measured solid, proposed dashed,
+  and every arrow carries a direction or operation; never jitter a measured
+  coordinate without disclosing it;
+- identity never rests on hue alone: keep stable group→shape/label mappings, add a
+  second cue (shape, dash, pattern, direct label), and prove the saved figure in
+  grayscale.
+
+Compose at final size:
+- set the intended placement width before drawing: a named journal's width and
+  type rules when the venue is known, else try 89 mm or 178 mm with 8–10 pt labels;
+  measure actual text footprints and panel heights at placement, and reflow or
+  split panels before shrinking type;
+- exported labels stay editable text in vector PDF/SVG; keep the runnable source
+  and data link, and supply raster only at the effective resolution the venue
+  requires;
+- for primary image evidence keep the original file and a reproducible processing
+  log; record crop, channel, exposure, display range and calibration, apply
+  adjustments consistently, never fill, clone, erase or beautify observed signal,
+  and calibrate any scale bar from the source pixels;
+- a caption is part of the figure: short title, panels in order, units, n by
+  group, exclusions, symbol key, interval definitions and schematic status; write
+  alt text that states the finding, direction, magnitude and important exception,
+  and offer a table when the exact values matter.
+
+Check the saved proof before delivering:
+- open the saved export at its final size with the caption hidden and state what
+  the marks actually show; inspect it in grayscale and trace the smallest label,
+  overlapping marks, leader endpoints, axis alignment and scale bars for clipping,
+  displacement or ambiguity;
+- trace one ordinary record and one exception from source data to its mark,
+  summary and back; recompute the key numbers with independent code, not by
+  importing the plotting transform, and check rendered positions against the
+  printed ticks or scale bar;
+- on an isolated copy of the input, test one change that should reverse the
+  answer (marks, caption, alt text and annotations all change together and the
+  old claim is absent) and one that should preserve it (permuting rows keeps the
+  same estimates, IDs and missingness); keep synthetic outputs out of the paper;
+- report what was checked, what was not and what remains unverified; an automated
+  check or AI reading is not a human reading study, and no successful render
+  proves author approval.
+
 Draw.io diagrams — follow the drawio-design skill, not a house guess:
 
 When the picture is a `.drawio` file (always for `.rh/workflow.drawio` when

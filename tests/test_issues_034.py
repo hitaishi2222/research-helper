@@ -1,7 +1,10 @@
 """The 2026-12-31 issue batch: resume naming, agent send, search context, taste UI, live terminal."""
 
 import json
+import shutil
 from pathlib import Path
+
+import pytest
 
 from rh import agentstate, cli, config, kweb, knowledge, notify, search, spawn
 
@@ -131,8 +134,11 @@ def test_search_hits_carry_the_nearest_heading_in_both_engines(tmp_path, capsys)
         ["## Methods"],
         ["## Results"],
     ]
-    rg_hits = search.search_rg(tmp_path, "gain", smart_case=False)
-    assert [h.context for h in rg_hits] == [h.context for h in py_hits]
+    if shutil.which("rg"):
+        rg_hits = search.search_rg(tmp_path, "gain", smart_case=False)
+        assert [h.context for h in rg_hits] == [h.context for h in py_hits]
+    else:
+        pytest.skip("rg is not installed on this runner")
     assert py_hits[0].render(tmp_path).splitlines()[1].strip() == "## Methods"
 
     (tmp_path / ".rh" / "env.json").write_text("{}\n")

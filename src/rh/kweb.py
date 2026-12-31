@@ -233,7 +233,7 @@ INDEX = """<!doctype html>
 <div id="toasts" aria-live="polite"></div>
 <script>
 const TOKEN = "%%TOKEN%%";
-const KINDS = ["mistake", "learning", "instruction", "map"];
+const KINDS = ["mistake", "learning", "instruction", "map", "taste"];
 const STATE = { kind: "mistake", editing: null, topic: "", rows: [], topics: [], selected: null };
 
 const $ = (id) => document.getElementById(id);
@@ -261,6 +261,8 @@ async function api(path, opts = {}) {
 }
 
 function kindCount(kind) {
+  if (kind === "taste")
+    return STATE.kind === "taste" && !STATE.topic ? STATE.rows.length : "";
   return STATE.topics.reduce((n, t) => n + (t[kind === "map" ? "map" : kind + "s"] || 0), 0);
 }
 
@@ -269,6 +271,7 @@ function renderTabs() {
     `<button role="tab" data-kind="${k}" aria-selected="${k === STATE.kind}">${k}s<span class="count">${kindCount(k)}</span></button>`).join("");
   for (const b of $("tabs").querySelectorAll("button"))
     b.onclick = () => { STATE.kind = b.dataset.kind; renderTabs(); load(); };
+  $("new").style.display = STATE.kind === "taste" ? "none" : "";
 }
 
 function renderTopics() {
@@ -303,6 +306,7 @@ function tagsHtml(e) {
 }
 
 function excerpt(e) {
+  if (e.kind === "taste") return e.why || "";
   if (e.kind === "map") {
     const bits = [];
     if (e.approach) bits.push(`approach: ${e.approach}`);
@@ -331,7 +335,7 @@ function marked(text, query) {
 
 function sortRows(rows) {
   const mode = $("sort").value;
-  const titleOf = (e) => (e.kind === "map" ? e.problem : e.title) || "";
+  const titleOf = (e) => (e.kind === "map" ? e.problem : e.kind === "taste" ? e.rule : e.title) || "";
   const cmps = {
     "updated-desc": (a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")) || b.id - a.id,
     "updated-asc": (a, b) => String(a.updated_at || "").localeCompare(String(b.updated_at || "")) || a.id - b.id,
@@ -364,7 +368,8 @@ function renderRows() {
   }
   if (!rows.some((r) => String(r.id) === String(STATE.selected))) STATE.selected = rows[0]?.id ?? null;
   $("rows").innerHTML = rows.map((e) => {
-    const title = e.kind === "map" ? e.problem : e.title;
+    const isTaste = e.kind === "taste";
+    const title = e.kind === "map" ? e.problem : isTaste ? e.rule : e.title;
     const retired = e.state === "retired";
     return `<tr data-id="${e.id}" class="${retired ? "retired" : ""}${String(e.id) === String(STATE.selected) ? " selected" : ""}">
       <td><span class="idchip">#${e.id}</span></td>
@@ -373,16 +378,16 @@ function renderRows() {
       <td>
         <div class="titleline">${marked(title, query)}</div>
         <div class="excerpt">${marked(excerpt(e), query)}</div>
-        ${e.fix && e.kind !== "map" ? `<div class="tags"><span class="tag">fix: ${marked(e.fix, query)}</span></div>` : ""}
+        ${e.fix && e.kind !== "map" && !isTaste ? `<div class="tags"><span class="tag">fix: ${marked(e.fix, query)}</span></div>` : ""}
         ${tagsHtml(e)}
         ${retired ? `<div class="tags"><span class="tag retiredtag">retired: ${esc(e.retire_reason)}</span></div>` : ""}
       </td>
       <td class="datecol"><span class="datechip">${esc(formatDate(e.updated_at))}</span></td>
       <td class="actions">
         <div class="actions">
-          <button type="button" data-act="view" data-id="${e.id}">view</button>
+          ${isTaste ? "" : `<button type="button" data-act="view" data-id="${e.id}">view</button>`}
           <button type="button" data-act="edit" data-id="${e.id}">edit</button>
-          ${retired ? "" : `<button type="button" data-act="retire" data-id="${e.id}">retire</button>`}
+          ${retired || isTaste ? "" : `<button type="button" data-act="retire" data-id="${e.id}">retire</button>`}
           <button type="button" class="danger" data-act="del" data-id="${e.id}">delete</button>
         </div>
       </td>
@@ -391,7 +396,7 @@ function renderRows() {
   for (const tr of $("rows").querySelectorAll("tr[data-id]")) {
     const e = rows.find((r) => String(r.id) === tr.dataset.id);
     if (!e) continue;
-    tr.onclick = () => { STATE.selected = e.id; renderRows(); peek(e); };
+    tr.onclick = () => { STATE.selected = e.id; renderRows(); if (e.kind === "taste") edit(e); else peek(e); };
   }
   for (const b of $("rows").querySelectorAll("button[data-act]")) {
     const e = rows.find((r) => String(r.id) === b.dataset.id);
@@ -415,7 +420,17 @@ async function load() {
   $("rows").classList.add("loading");
   try {
     let rows;
-    if (q) {
+    if (STATE.kind === "taste") {
+      const tp = new URLSearchParams();
+      if (topic) tp.set("topic", topic);
+      rows = (await api("/api/tastes?" + tp)).tastes.map((t) => ({ ...t, kind: "taste" }));
+      if (q) {
+        const needle = q.toLowerCase();
+        rows = rows.filter((t) => [t.rule, t.why, t.topic, ...(t.tags || [])].join(" ").toLowerCase().includes(needle));
+      }
+      STATE.rows = rows;
+      renderRows();
+    } else if (q) {
       const sp = new URLSearchParams({ q, kind: STATE.kind });
       if (topic) sp.set("topic", topic);
       rows = (await api("/api/search?" + sp)).entries;
@@ -517,6 +532,15 @@ async function retire(e) {
 }
 
 async function remove(e) {
+  if (STATE.kind === "taste") {
+    if (!confirm(`Forget taste #${e.id} for good?`)) return;
+    try {
+      await api(`/api/tastes/${e.id}`, { method: "DELETE" });
+      toast(`Forgot taste #${e.id}`, "ok");
+      await load();
+    } catch (err) { toast(err.message); }
+    return;
+  }
   if (!confirm(`Delete ${STATE.kind} #${e.id} for good? Retire keeps the record; delete does not.`)) return;
   try {
     await api(`/api/entries/${STATE.kind}/${e.id}`, { method: "DELETE" });
@@ -528,6 +552,25 @@ async function remove(e) {
 function fields(e) {
   const isMap = STATE.kind === "map";
   const v = (k) => esc(e?.[k] ?? "");
+  if (STATE.kind === "taste") {
+    return `
+    <div class="formgrid">
+      <label for="f-topic">topic</label>
+      <div><input id="f-topic" name="topic" required value="${v("topic")}" placeholder="python"></div>
+      <label for="f-rule">rule</label>
+      <div><input id="f-rule" name="rule" required value="${v("rule")}" placeholder="one-line preference"></div>
+      <label for="f-why">why</label>
+      <div><textarea id="f-why" name="why" placeholder="optional reason">${v("why")}</textarea></div>
+      <label for="f-tags">tags</label>
+      <div><input id="f-tags" name="tags" value="${esc((e?.tags || []).join(", "))}" placeholder="comma separated"></div>
+      <label for="f-origin">from</label>
+      <div><input id="f-origin" name="origin" value="${v("origin")}" placeholder="user or project"></div>
+    </div>
+    <div class="formfoot">
+      <button type="button" class="ghost" id="cancel">cancel</button>
+      <button type="button" class="primary" id="save">Save changes</button>
+    </div>`;
+  }
   return `
     <div class="formgrid">
       <label for="f-topic">topic</label>
@@ -559,7 +602,8 @@ function fields(e) {
 
 function openForm(e) {
   STATE.editing = e || null;
-  $("formtitle").textContent = e ? `Edit ${STATE.kind} #${e.id}` : `New ${STATE.kind}`;
+  const label = STATE.kind === "taste" ? "taste" : STATE.kind;
+  $("formtitle").textContent = e ? `Edit ${label} #${e.id}` : `New ${label}`;
   $("fields").innerHTML = fields(e);
   $("cancel").onclick = () => $("form").close();
   $("save").onclick = (ev) => { ev.preventDefault(); save(e); };
@@ -569,12 +613,24 @@ function openForm(e) {
 }
 
 function edit(e) { openForm(e); }
-function blank() { openForm(null); }
+function blank() {
+  if (STATE.kind === "taste") { toast("Add tastes with `rh taste add \"<rule>\" --topic <slug>`", "ok"); return; }
+  openForm(null);
+}
 
 async function save(e) {
   const data = Object.fromEntries(new FormData($("fields")).entries());
   if (data.tags) data.tags = data.tags.split(",").map((t) => t.trim()).filter(Boolean);
   else data.tags = [];
+  if (STATE.kind === "taste") {
+    try {
+      await api(`/api/tastes/${e.id}`, { method: "PUT", body: data });
+      $("form").close();
+      toast(`Saved taste #${e.id}`, "ok");
+      await load();
+    } catch (err) { toast(err.message); }
+    return;
+  }
   if (STATE.kind === "map") {
     data.steps = (data.steps || "").split("\\n").map((s) => s.trim()).filter(Boolean);
     data.variations = (data.variations || "").split("\\n").map((l) => l.trim()).filter(Boolean)
@@ -617,7 +673,7 @@ document.addEventListener("keydown", (ev) => {
     $("rows").querySelector(`tr[data-id="${next.id}"]`)?.scrollIntoView({ block: "nearest" });
   } else if (!typing && !$("form").open && !$("peek").open && ev.key === "Enter" && STATE.selected != null) {
     const e = STATE.rows.find((r) => String(r.id) === String(STATE.selected));
-    if (e) { ev.preventDefault(); peek(e); }
+    if (e) { ev.preventDefault(); if (STATE.kind === "taste") edit(e); else peek(e); }
   } else if (!typing && !$("form").open && !$("peek").open && ev.key.toLowerCase() === "n") {
     ev.preventDefault(); blank();
   }
@@ -661,6 +717,27 @@ def handle(
                     kind=(query.get("kind") or [""])[0],
                 )
             }
+        if method == "GET" and route == "/api/tastes":
+            return 200, {
+                "tastes": store.list_tastes(topic=(query.get("topic") or [""])[0])
+            }
+        taste_match = re.fullmatch(r"/api/tastes/(\d+)", route)
+        if taste_match:
+            ident = int(taste_match.group(1))
+            if method == "PUT":
+                fields: dict = {}
+                for key in ("rule", "why", "topic", "origin"):
+                    if body.get(key) is not None:
+                        fields[key] = body.get(key)
+                if "tags" in body:
+                    tags = body.get("tags")
+                    if isinstance(tags, str):
+                        tags = [t.strip() for t in tags.split(",") if t.strip()]
+                    fields["tags"] = list(tags) if isinstance(tags, list) else []
+                return 200, store.edit_taste(ident, **fields)
+            if method == "DELETE":
+                # the user's own surface, same as `rh taste delete`
+                return 200, store.delete_taste(ident)
         if method == "POST" and route == "/api/entries":
             kind = str(body.get("kind") or "")
             if kind == "map":

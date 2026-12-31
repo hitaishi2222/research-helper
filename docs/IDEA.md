@@ -1,3 +1,7 @@
+# Idea scratchpad (historical)
+
+This file is the original brainstorm; current usage lives in `README.md` and the bundled `src/rh/skills/research-helper/SKILL.md`.
+
 A cli tool that can help in automating your research through AI.
 
 Checkout the ../research-helper/SKILL.md , We need to make this easier for AI's to adopt and understand the path of planning and config.

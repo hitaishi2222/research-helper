@@ -92,6 +92,30 @@ def candidate_files(root: Path) -> list[Path]:
     return out
 
 
+def _context_for(lines: list[str], line_no: int, line: str) -> list[str]:
+    """Nearest Markdown heading above the hit, as one context line."""
+    if line.startswith("#"):
+        return []
+    for above in reversed(lines[: max(0, line_no - 1)]):
+        if above.startswith("#"):
+            return [above]
+    return []
+
+
+def _add_context(hits: list[Hit]) -> list[Hit]:
+    cache: dict[Path, list[str]] = {}
+    for hit in hits:
+        if hit.path not in cache:
+            try:
+                cache[hit.path] = hit.path.read_text(
+                    encoding="utf-8", errors="ignore"
+                ).splitlines()
+            except OSError:
+                cache[hit.path] = []
+        hit.context = _context_for(cache[hit.path], hit.line_no, hit.line)
+    return hits
+
+
 def search_rg(
     root: Path, query: str, *, smart_case: bool = True, max_hits: int = 50
 ) -> list[Hit]:
@@ -122,7 +146,7 @@ def search_rg(
             hits.append(Hit(Path(fpath), int(lno), text))
         except ValueError:
             continue
-    return hits
+    return _add_context(hits)
 
 
 def search_python(root: Path, query: str, *, max_hits: int = 50) -> list[Hit]:
@@ -133,16 +157,12 @@ def search_python(root: Path, query: str, *, max_hits: int = 50) -> list[Hit]:
             lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
         except OSError:
             continue
-        heading = ""
         for i, line in enumerate(lines, 1):
-            if line.startswith("#"):
-                heading = line
             if pattern.search(line):
-                ctx = [heading] if heading and heading not in line else []
-                hits.append(Hit(f, i, line, ctx))
+                hits.append(Hit(f, i, line))
                 if len(hits) >= max_hits:
-                    return hits
-    return hits
+                    return _add_context(hits)
+    return _add_context(hits)
 
 
 def search(root: Path, query: str, *, max_hits: int = 50) -> tuple[list[Hit], str]:

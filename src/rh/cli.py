@@ -20,6 +20,7 @@ Commands:
                                  #   --task ID links that board task to the derived report
   rh agent list|info|write|status   # role files (.rh/agents/<role>.md) and running agents
                                  #   write <role> --refresh-clauses: append only the new clauses
+  rh agent send <name> "<line>"  # steer one agent pane (agents.send / backend template)
   rh checklist            # recompute .rh/CHECKLIST.md from disk (ticks kept)
   rh preflight            # reconcile board, STATUS.md and the artifacts (session start)
   rh verify [--strict]    # every claim's evidence line, and its numbers against the cited files
@@ -983,6 +984,7 @@ def cmd_search(args, root: Path):
                     else str(h.path),
                     "line": h.line_no,
                     "text": h.line.strip(),
+                    "context": list(h.context),
                 }
                 for h in hits
             ]
@@ -3342,6 +3344,37 @@ def cmd_agent_done(args, root: Path):
 
 
 @with_root
+def cmd_agent_send(args, root: Path):
+    """`rh agent send <name> "<one line>"` — steer one running agent pane."""
+    name = (getattr(args, "name", None) or "").strip()
+    raw_text = getattr(args, "text", None) or []
+    text = (
+        " ".join(raw_text) if isinstance(raw_text, (list, tuple)) else str(raw_text)
+    ).strip()
+    if not name or not text:
+        print(
+            ui.colorize('✗ rh agent send <name> "<one line>"', ui.RED),
+            file=sys.stderr,
+        )
+        return 2
+    env = config.load_env(root)
+    result = notify_mod.send_to_agent(root, env, name, text)
+    if getattr(args, "json", False):
+        ui.json_out({"name": name, **result})
+        return 0 if result["sent"] else 1
+    if result["sent"]:
+        print(
+            ui.colorize(
+                f"✓ sent to {result.get('name') or name} via {result['via']}",
+                ui.GREEN,
+            )
+        )
+        return 0
+    print(ui.colorize(f"✗ {result['detail']}", ui.RED), file=sys.stderr)
+    return 1
+
+
+@with_root
 def cmd_agent_wait(args, root: Path):
     """`rh agent wait [--name] [--timeout]` — block until open agents report.
 
@@ -4502,7 +4535,7 @@ def doctor(ctx: typer.Context, root: RootOpt = None, as_json: JsonOpt = False):
 
 
 agent_app = typer.Typer(
-    help="role files and running agents: list, info, write, status, done, wait",
+    help="role files and running agents: list, info, write, status, done, send, wait",
     no_args_is_help=False,
 )
 app.add_typer(agent_app, name="agent")
@@ -4595,6 +4628,24 @@ def agent_done(
         cmd_agent_done(
             _ns(ctx, root, as_json, name=name, report=report, outcome=outcome)
         )
+    )
+
+
+@agent_app.command("send", help='steer one agent pane with "<one line>"')
+def agent_send(
+    ctx: typer.Context,
+    name: Annotated[
+        str, typer.Argument(help="the agent name, e.g. rh-<project>-RES-1")
+    ],
+    text: Annotated[
+        list[str],
+        typer.Argument(help='the one-line message, e.g. "focus on S07 first"'),
+    ],
+    root: RootOpt = None,
+    as_json: JsonOpt = False,
+):
+    raise typer.Exit(
+        cmd_agent_send(_ns(ctx, root, as_json, name=name, text=" ".join(text)))
     )
 
 

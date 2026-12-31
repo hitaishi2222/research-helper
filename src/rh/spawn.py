@@ -360,8 +360,8 @@ def terminal_plan(
 ) -> dict:
     """Plan for opening a plain shell terminal (not an agent) in a pane/window.
 
-    One-shot: `shell -c command`. Layout comes from agents.split. Returns
-    {argv, shell, split, command, notes}.
+    Runs the command, then execs the shell interactively so the pane stays usable.
+    Layout comes from agents.split. Returns {argv, shell, split, command, notes}.
     """
     shell = detect_shell(env)
     chosen = (split or "").strip().lower() or detect_split(env)
@@ -370,11 +370,12 @@ def terminal_plan(
         notes.append(
             "agents.split is not set — ask the user: vertical-split, horizontal-split, or new workspace/window, or set agents.split=vertical|horizontal|window"
         )
+    script = f"{command}\nexec {shlex.quote(shell)}"
     return {
-        "argv": [shell, "-c", command],
+        "argv": [shell, "-c", script],
         "shell": shell,
         "split": chosen,
-        "command": command,
+        "command": script,
         "notes": notes,
     }
 

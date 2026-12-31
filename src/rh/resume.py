@@ -15,7 +15,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import paths, ui
+from . import agentstate, paths, ui
 from .tasks import TaskStore
 
 AGENT_CLIS = ("pi", "opencode", "claude", "codex", "gemini", "aider", "goose")
@@ -113,6 +113,24 @@ def build_prompt(
             "first and act on it, then empty it (`rh handoff --clear`): it is a handoff,",
             "not state — STATUS.md and the artifacts stay the truth.",
         ]
+    unclosed = [
+        rec
+        for rec in agentstate.all_records(root)
+        if str(rec.get("state") or "") in ("done", "blocked", "failed")
+    ]
+    if unclosed:
+        lines += [
+            "",
+            "Finished agents awaiting close (rule 13 — read the report, then run",
+            "`rh agent done <name> --outcome closed`):",
+        ]
+        for rec in unclosed:
+            name = str(rec.get("name") or "agent")
+            report = str(rec.get("report") or f"{paths.RH_DIR}/reports/{name}.md")
+            lines.append(
+                f"  - {name} [{rec.get('state')}] report: {report} "
+                f"(close: rh agent done {name} --outcome closed)"
+            )
     if extra:
         lines += ["", "User instructions for this session:", extra.strip()]
     return "\n".join(lines)

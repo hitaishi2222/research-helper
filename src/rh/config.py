@@ -45,6 +45,7 @@ DEFAULT_ENV: dict = {
         },
         "spawn": "",  # how `rh spawn` opens a parallel agent, e.g. tmux new-window … {command}
         "notify": "",  # how `rh agent done` tells the Orchestrator's pane, e.g. tmux send-keys -t {orchestrator} {message} Enter
+        "send": "",  # how `rh agent send` steers an agent, e.g. tmux send-keys -t {name} {message} Enter
         "shell": "",  # user's shell for `rh spawn terminal` (blank = $SHELL, else sh)
         "split": "",  # pane layout for `rh spawn` pane mode: vertical|horizontal|window
         "planners": {"models": [{}, {}], "max_rounds": 0},
@@ -137,6 +138,12 @@ ENV_SCHEMA: list[tuple[str, str, tuple, str]] = [
         "str",
         (),
         "how `rh agent done` sends the completion line to the Orchestrator's pane (blank = the backend's shipped command in harnesses.json); placeholders {orchestrator} {session} {message} {name} {role} {outcome} {report} {backend} {root} {project}",
+    ),
+    (
+        "agents.send",
+        "str",
+        (),
+        "how `rh agent send` steers an agent (blank = the backend's shipped command in harnesses.json); placeholders {name} {message} {role} {session} {backend} {root} {project}",
     ),
     (
         "agents.shell",
@@ -675,6 +682,9 @@ def validate(env: dict) -> list[str]:
     notify_template = agents.get("notify")
     if notify_template is not None and not isinstance(notify_template, str):
         problems.append("agents.notify must be a string command template")
+    send_template = agents.get("send")
+    if send_template is not None and not isinstance(send_template, str):
+        problems.append("agents.send must be a string command template")
     shell = agents.get("shell")
     if shell is not None and not isinstance(shell, str):
         problems.append("agents.shell must be a string shell name or path")

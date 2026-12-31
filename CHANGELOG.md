@@ -4,7 +4,7 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 [Keep a Changelog](https://keepachangelog.com/1.1.0/); this project uses
 [semantic versioning](https://semver.org/).
 
-## [0.3.4] — 2026-12-24
+## [0.3.4] — 2026-12-31
 
 ### Added
 
@@ -17,8 +17,29 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 - **`{provider}/{model}` as one placeholder token** in launch templates: it
   expands to `provider/model` (for CLIs that take one model id) and is dropped
   with its flag when either value is unset.
-- `examples/envs/opencode.sh` and the harness notes in `examples/`,
-  `README.md` and the bundled SKILL.md.
+- **`rh agent send <name> "<one line>"`** — steer a running agent through an
+  `agents.send` template in `.rh/env.json`, falling back to the configured
+  backend's `send` entry in `harnesses.json` (`tmux send-keys ... Enter`,
+  `tuios send-agent-message`, `herdr agent prompt`). A blank template refuses
+  and prints the `{name}`/`{message}` placeholders to set instead of guessing a
+  tmux command; a failed send never mutates the agent state file.
+- **`rh resume` surfaces unclosed finished agents** — its first prompt names
+  every agent whose state is `done`, `blocked` or `failed` (not `open` or
+  `closed`) with its report path and the `rh agent done <name> --outcome closed`
+  cleanup, with no report text pasted into the prompt.
+- **`rh search` prints the nearest Markdown heading above every hit** in both
+  the `rg` and pure-Python engines; `--json` hits gain a `context` list. Default
+  output stays the same one-extra-line format, with no new `--context` flag.
+- **Tastes in `rh learn serve`** — the local knowledge page lists, edits and
+  deletes rows from the `tastes` table through `KnowledgeStore.list_tastes`,
+  `edit_taste` and `delete_taste`; delete remains the user's own action.
+- **`rh spawn terminal <cmd>` leaves the pane usable** — the shell runs the
+  command and then `exec`s an interactive shell, so the pane stays open. The
+  dry-run shows the resulting command; the shipped backend template carries it
+  without a per-backend Python branch.
+- `examples/envs/opencode.sh`, the new `agents.send` config key, backend `send`
+  templates, and regression coverage in `tests/test_issues_034.py`.
+- Harness notes in `examples/`, `README.md` and the bundled SKILL.md.
 
 ### Fixed
 
@@ -27,6 +48,13 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
   harnesses without a system-prompt flag (OpenCode, …) no longer fail
   `commands.<role>.placeholders` or print a "not wired" note.
 - Role-file scaffolds say `{agent_file}` **or** inline `{agent_file_contents}`.
+- `rh spawn terminal` no longer closes the pane as soon as the command exits.
+
+### Docs
+
+- `README.md`, the bundled `research-helper` SKILL.md and `CHANGELOG.md`
+  document agent steering, unclosed-report surfacing, search heading context,
+  the taste-management UI, and the interactive terminal pane.
 
 ## [0.3.3] — 2026-12-23
 
@@ -1030,6 +1058,7 @@ with `researchhelper`).
 - `rh resume` / `rh -r`, `rh skill install`, bundled `research-helper` skill.
 - rich-based UI with `--json` on every command.
 
+[0.3.4]: https://github.com/hitaishi2222/research-helper/compare/v0.3.3...v0.3.4
 [0.1.3]: https://github.com/hitaishi2222/research-helper/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hitaishi2222/research-helper/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hitaishi2222/research-helper/compare/v0.1.0...v0.1.1

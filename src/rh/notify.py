@@ -38,7 +38,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import config, paths
+from . import agentstate, config, paths
 from .spawn import substitute
 
 SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "nu", "xonsh", "tmux"}
@@ -142,16 +142,26 @@ def clear(root: Path) -> None:
     address_file(root).unlink(missing_ok=True)
 
 
-def resolve_template(env: dict, backend: str) -> tuple[str, str]:
-    """(notify template, source) — `agents.notify`, else the configured backend's one."""
-    own = str((env.get("agents") or {}).get("notify") or "").strip()
+def _resolve_template(env: dict, backend: str, own_key: str) -> tuple[str, str]:
+    agents = env.get("agents") or {}
+    own = str(agents.get(own_key) or "").strip()
     if own:
-        return own, "agents.notify"
-    configured = str((env.get("agents") or {}).get("backend") or "").strip().lower()
+        return own, f"agents.{own_key}"
+    configured = str(agents.get("backend") or "").strip().lower()
     target = backend or (configured if configured in BACKENDS else "")
     spec = config.load_backends().get(target) or {}
-    shipped = str(spec.get("notify") or "").strip()
-    return shipped, f"backends.{target}.notify" if shipped else ""
+    shipped = str(spec.get(own_key) or "").strip()
+    return shipped, f"backends.{target}.{own_key}" if shipped else ""
+
+
+def resolve_template(env: dict, backend: str) -> tuple[str, str]:
+    """(notify template, source) — `agents.notify`, else the configured backend's one."""
+    return _resolve_template(env, backend, "notify")
+
+
+def resolve_send_template(env: dict, backend: str) -> tuple[str, str]:
+    """(steer template, source) — `agents.send`, else the configured backend's one."""
+    return _resolve_template(env, backend, "send")
 
 
 def message(rec: dict) -> str:
@@ -235,7 +245,7 @@ def send(root: Path, env: dict, rec: dict) -> dict:
         "session": shlex.quote(session),
         "backend": backend,
         "name": str(rec.get("name") or ""),
-        "role": str(rec.get("role") or ""),
+        "role": str((rec or {}).get("role") or ""),
         "state": str(rec.get("state") or ""),
         "outcome": str(rec.get("outcome") or ""),
         "report": str(rec.get("report") or ""),
@@ -282,3 +292,77 @@ def _shell_in_pane(pane: str) -> bool:
         return False
     name = os.path.basename(proc.stdout.strip()) if proc.returncode == 0 else ""
     return name in SHELLS
+
+
+def send_to_agent(root: Path, env: dict, name: str, line: str) -> dict:
+    """Steer a running agent pane with one line; never raises, never edits state.
+
+    The command is data: `agents.send` in env.json, else `backends.<backend>.send`
+    in harnesses.json. A blank template is refused with the placeholders to set,
+    not guessed at with a hardcoded tmux command.
+    """
+    rec = agentstate.load(root, name)
+    target = str(rec["name"]) if rec is not None else agentstate.clean_agent_name(name)
+    text = " ".join(str(line).split())
+    if not text:
+        return {"sent": False, "via": "", "detail": "message must not be blank"}
+    agents = env.get("agents") or {}
+    backend = str(agents.get("backend") or "").strip().lower()
+    template, source = resolve_send_template(env, backend)
+    if not template:
+        return {
+            "sent": False,
+            "via": "",
+            "detail": "no send command configured — set agents.send in .rh/env.json "
+            "with {name} and {message} placeholders "
+            "(rh env set agents.send='<your backend send command> {name} {message}')",
+        }
+    addr = load(root) or {}
+    session = (
+        os.environ.get("TUIOS_SESSION")
+        or os.environ.get("HERDR_SESSION")
+        or str(addr.get("session") or "")
+    )
+    if "{session}" in template and not session:
+        return {
+            "sent": False,
+            "via": "",
+            "detail": f"{backend or 'this backend'} session is not recorded — "
+            "run inside the configured backend pane",
+        }
+    if source == "backends.tmux.send" and _shell_in_pane(target):
+        return {
+            "sent": False,
+            "via": "",
+            "detail": f"{target} is a shell, not an agent — refusing to type into it",
+        }
+    values = {
+        "name": shlex.quote(target),
+        "agent_name": shlex.quote(target),
+        "message": shlex.quote(text),
+        "role": str((rec or {}).get("role") or ""),
+        "backend": backend,
+        "session": shlex.quote(session),
+        "root": shlex.quote(str(root)),
+        "project": str((env.get("project") or {}).get("name") or ""),
+    }
+    notes: list[str] = []
+    command = substitute(template, values, notes)
+    if notes:
+        return {"sent": False, "via": source, "detail": "; ".join(notes)}
+    try:
+        proc = subprocess.run(
+            command,
+            shell=True,
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"sent": False, "via": source, "detail": f"{command}: {exc}"}
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "no output").strip()[:200]
+        return {"sent": False, "via": source, "detail": f"{command}: {err}"}
+    return {"sent": True, "via": source, "detail": command, "name": target}

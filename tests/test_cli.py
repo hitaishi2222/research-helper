@@ -772,7 +772,9 @@ def test_spawn_terminal_detects_shell_and_split(tmp_path, capsys, monkeypatch):
     assert data["terminal"] is True
     assert data["shell"] == "fish"
     assert data["split"] == "vertical"
-    assert data["argv"] == ["fish", "-c", "echo hi"]
+    assert data["argv"][:2] == ["fish", "-c"]
+    assert data["argv"][2].startswith("echo hi\n")
+    assert "exec fish" in data["argv"][2]
     assert data["mode"] in ("pane", "background")
     assert data["spawned"] is False
 

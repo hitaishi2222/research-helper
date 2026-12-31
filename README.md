@@ -107,7 +107,7 @@ A tool on `PATH` does not mean this project should use it.
 | `rh add gaps\|problem\|plan\|status\|manuscript <heading> [-m BODY]` | same for the other artifacts |
 | `rh add log --role R --title T [-m BODY]` | §7 log file |
 | `rh add task "title" [--id S01] [--phase N] [--owner ROLE] [--state idle\|working\|complete\|cancelled] [--verify CMD] [--deliverable FILE[, FILE2]] [--depends-on S01,S02] [--kind build\|spike] [--side NAME]` | add a board task, optionally under a side project; `--deliverable` takes several paths, checked one by one |
-| `rh search <query> [--max N]` | rg-first local search over `.rh/` + artifacts |
+| `rh search <query> [--max N]` | rg-first local search over `.rh/` + artifacts; each hit prints the nearest Markdown heading above it |
 | `rh tasks set <id> <idle\|working\|complete\|cancelled>` | change a task or subtask state (`cancelled` = plan killed by a later finding); a parent cannot be marked `complete` until its subtasks are complete or cancelled |
 | `rh tasks set <id> [--phase N] [--deliverable P] [--verify C] [--owner R] [--title T] [--reason WHY]` | correct a declared value or phase in place — a wrong path no longer needs a `tasks.json` hand edit |
 | `rh tasks info <id> [--json]` | one task or subtask in full: phase, owner, state, deliverable, verify, risk, timebox, dependencies, subtasks, timestamps |
@@ -128,18 +128,19 @@ A tool on `PATH` does not mean this project should use it.
 | `rh learn add mistake\|learning\|instruction --topic T "<title>" -m "<detail>" [--fix F] [--tag t]… [--learning\|--mistake ID]` | record one terse entry as it happens; warns on an exact-title duplicate in the topic (see `rh learn topics` first); trivial editing slips are not recorded |
 | `rh learn add map --topic T --problem "…" [--approach A] [--step S]… [--when W --then P]…` / `rh learn map [--open]` / `rh learn map step\|vary <id> …` | one row per approach to a problem, with conditional variations; no steps yet = open, filled in later by whoever learns the answer |
 | `rh learn show\|edit\|retire <kind> <id> [--reason WHY] [--superseded-by kind:id]` | show an entry with its linked mistake↔learning pair; `edit` corrects a recording of your own; `retire` supersedes — an agent has no delete |
-| `rh learn serve [--port N] [--host H] [--no-browser]` | the user's local web UI over the same DB: list/search, add, edit, retire and delete; loopback-only with a one-time token, no dependency, no build |
+| `rh learn serve [--port N] [--host H] [--no-browser]` | the user's local web UI over the same DB: list/search, add, edit, retire and delete entries, plus list/edit/delete taste rows; loopback-only with a one-time token, no dependency, no build |
 | `rh taste [--topic T]` | the user's coding taste from the same DB, one rule per `--topic` slug; `rh status` and `rh init` name the count. Show the matching rows and **ask which apply** — a taste is knowledge, not an instruction (rule 21) |
 | `rh taste add "<rule>" --topic T [--why W] [--tag t]… [--from O]` / `rh taste edit <id> …` / `rh taste delete <id>` | record a preference the user stated or confirmed, correct one in place, or forget it for good; a duplicate rule in the topic warns and still writes |
 | `rh side add "<name>" [--purpose ...]` / `rh side ls\|show <name>\|set <name> active\|paused\|done\|dropped` | side projects tracked beside the main board: their tasks (`--side`) never move main progress, the phase rail or `rh preflight` |
 | `rh workflow` | display the agent-authored diagram: `.rh/workflow.drawio` (exported to `.rh/workflow.png`) or `.rh/workflow.mmd` as ASCII (`--tools`, `--png`, `--svg`) |
-| `rh resume` / `rh -r` | run the orchestrator **in this terminal** — command from `agents.commands.orchestrator` (wiring `.rh/agents/orchestrator.md` in as the system prompt), only `agents.skills` loaded; opens with the skill read and does not echo the prompt |
+| `rh resume` / `rh -r` | run the orchestrator **in this terminal** — command from `agents.commands.orchestrator` (wiring `.rh/agents/orchestrator.md` in as the system prompt), only `agents.skills` loaded; opens with the skill read, names every `done`/`blocked`/`failed` agent still unclosed with its report path, and does not echo the prompt |
 | `rh spawn <role> [prompt] [--task ID]` | open another role agent (`literature`, `researcher`, `reviewer`, `critique`, `writer`, `graphiker` or your own) with the command written in `.rh/env.json`; writes `.rh/briefs/<agent-name>.md`, launches with one line naming it, and records `state: open`; `--inline`, `--dry-run`, `--prompt-file`, `--split`, `--name` (uniqueness is automatic, and a brief reserves its name so concurrent spawns cannot collide); `--task ID` links the task to the agent; a report-only/empty deliverable points at the new report, a real result/figure deliverable is kept |
-| `rh spawn terminal <cmd>` | open a plain shell terminal in a new pane (shell from `agents.shell`/`$SHELL`, layout from `agents.split`); `--dry-run`, `--split` |
+| `rh spawn terminal <cmd>` | open a plain shell terminal in a new pane, run `<cmd>`, then leave the interactive shell open (shell from `agents.shell`/`$SHELL`, layout from `agents.split`); `--dry-run`, `--split` |
 | `rh agent list` / `rh agent info <role>` / `rh agent write [role]` | the per-role files in `.rh/agents/` (the only role description — no role info is hardcoded in `rh`); `info` renders the file, `write` creates missing starter roles without overwriting an edited one |
 | `rh agent write <role> --refresh-clauses` | migrate a tailored role file to the running contract: append only the clause lines the scaffold added, keep every project line, archive the old bytes |
 | `rh agent status` | per agent: `open \| done \| blocked \| failed \| closed`, its outcome, report path and age — read from `.rh/agents/<name>.json`, never from a pane |
 | `rh agent done <name> [--report PATH] [--outcome ok\|blocked\|failed\|closed]` | record completion; refuses an empty or missing report, `closed` is the rule-13 close; pushes one line into the Orchestrator's pane when `rh resume` recorded it |
+| `rh agent send <name> "<one line>"` | steer one agent pane through `agents.send` in `.rh/env.json` (defaulting to the configured backend's `send` template in `harnesses.json`); blank template refuses and prints the placeholders to set; a failed send leaves the state file untouched |
 | `rh agent wait [--name] [--timeout SECONDS]` | block until that agent, or every open agent, reports; exits non-zero on timeout, naming who is still open |
 | `rh handoff` / `rh handoff --clear` | show the handoff the Orchestrator wrote for the next session (`.rh/HANDOFF.md`), or empty it after reading; empty at `rh init`, never generated from `STATUS.md`/`PLAN.md` |
 | `rh info [FILE]` | what that artifact is for: owner, phase, sections, template, rules (`--json`, `--template`) |
@@ -193,9 +194,15 @@ typed), or `herdr agent prompt`. The line says
 `rh-<project>-RES-1 has completed its work.` The push command is `agents.notify` in
 `.rh/env.json`, defaulting to the configured backend's entry in `harnesses.json`;
 with no recorded pane, or a failed send, the state file is still the truth. A shell
-in the recorded tmux pane is refused rather than typed into. `{project}` and `{role}`
-are still there if you want to build names yourself — but a hand-built name collides
-on the second agent, and `rh` warns about it.
+in the recorded tmux pane is refused rather than typed into. Steering a running agent
+is `rh agent send <name> "<one line>"`: the command is `agents.send` in `.rh/env.json`
+(defaulting to the configured backend's `send` template), with `{name}` and
+`{message}` placeholders; a blank template refuses and prints what to set rather than
+guessing a tmux command. `rh resume` also names every `done`, `blocked` or `failed`
+agent still unclosed and points at its report path, so an unread report cannot hide
+behind a remembered `rh agent status`. `{project}` and `{role}` are still there if
+you want to build names yourself — but a hand-built name collides on the second
+agent, and `rh` warns about it.
 
 Pi discovers skills under `~/.agents/skills` (that is where `rh skill install` puts
 the bundled one), so no `--skill` flag is needed. Pi reads `--skill` as a **path**: a

@@ -4,19 +4,10 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 [Keep a Changelog](https://keepachangelog.com/1.1.0/); this project uses
 [semantic versioning](https://semver.org/).
 
-## [0.3.4] — 2026-12-31
+## [0.3.5] — 2026-12-31
 
 ### Added
 
-- **OpenCode harness template** (`src/rh/harnesses.json`): `rh init` can apply
-  the `opencode` start commands — `opencode mini --model {provider}/{model}
-  --prompt "{agent_file_contents} {prompt}"` for the interactive orchestrator and
-  `opencode run --model {provider}/{model} "{agent_file_contents} {prompt}"` for
-  spawned roles. OpenCode v2 discovers `~/.agents/skills` itself and shares its
-  background server with the desktop app, so CLI sessions show up there too.
-- **`{provider}/{model}` as one placeholder token** in launch templates: it
-  expands to `provider/model` (for CLIs that take one model id) and is dropped
-  with its flag when either value is unset.
 - **`rh agent send <name> "<one line>"`** — steer a running agent through an
   `agents.send` template in `.rh/env.json`, falling back to the configured
   backend's `send` entry in `harnesses.json` (`tmux send-keys ... Enter`,
@@ -37,9 +28,34 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
   command and then `exec`s an interactive shell, so the pane stays open. The
   dry-run shows the resulting command; the shipped backend template carries it
   without a per-backend Python branch.
-- `examples/envs/opencode.sh`, the new `agents.send` config key, backend `send`
-  templates, and regression coverage in `tests/test_issues_034.py`.
-- Harness notes in `examples/`, `README.md` and the bundled SKILL.md.
+- New `agents.send` config key, backend `send` templates, and regression
+  coverage in `tests/test_issues_034.py`.
+
+### Fixed
+
+- `rh spawn terminal` no longer closes the pane as soon as the command exits.
+
+### Docs
+
+- `README.md`, the bundled `research-helper` SKILL.md, `docs/IDEA.md` and this
+  changelog document agent steering, unclosed-report surfacing, search heading
+  context, the taste-management UI, and the interactive terminal pane.
+
+## [0.3.4] — 2026-12-24
+
+### Added
+
+- **OpenCode harness template** (`src/rh/harnesses.json`): `rh init` can apply
+  the `opencode` start commands — `opencode mini --model {provider}/{model}
+  --prompt "{agent_file_contents} {prompt}"` for the interactive orchestrator and
+  `opencode run --model {provider}/{model} "{agent_file_contents} {prompt}"` for
+  spawned roles. OpenCode v2 discovers `~/.agents/skills` itself and shares its
+  background server with the desktop app, so CLI sessions show up there too.
+- **`{provider}/{model}` as one placeholder token** in launch templates: it
+  expands to `provider/model` (for CLIs that take one model id) and is dropped
+  with its flag when either value is unset.
+- `examples/envs/opencode.sh` and the harness notes in `examples/`,
+  `README.md` and the bundled SKILL.md.
 
 ### Fixed
 
@@ -48,13 +64,6 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
   harnesses without a system-prompt flag (OpenCode, …) no longer fail
   `commands.<role>.placeholders` or print a "not wired" note.
 - Role-file scaffolds say `{agent_file}` **or** inline `{agent_file_contents}`.
-- `rh spawn terminal` no longer closes the pane as soon as the command exits.
-
-### Docs
-
-- `README.md`, the bundled `research-helper` SKILL.md and `CHANGELOG.md`
-  document agent steering, unclosed-report surfacing, search heading context,
-  the taste-management UI, and the interactive terminal pane.
 
 ## [0.3.3] — 2026-12-23
 
@@ -1058,6 +1067,7 @@ with `researchhelper`).
 - `rh resume` / `rh -r`, `rh skill install`, bundled `research-helper` skill.
 - rich-based UI with `--json` on every command.
 
+[0.3.5]: https://github.com/hitaishi2222/research-helper/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/hitaishi2222/research-helper/compare/v0.3.3...v0.3.4
 [0.1.3]: https://github.com/hitaishi2222/research-helper/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hitaishi2222/research-helper/compare/v0.1.1...v0.1.2

@@ -1,9 +1,11 @@
 # Roadmap
 
+Shipped history. The live board is [ISSUES.md](ISSUES.md). Open boxes below are
+stale (PyPI has been live since before v0.3.1). Do not add new work here.
+
 `research-helper` is a terminal-first toolkit for running an AI-assisted research
 project: a small CLI that owns state and gates, plus a skill that teaches an agent
-to use it well. This file is the plan, not a promise; items move as the CLI gets
-used on real projects.
+to use it well. This file is the record of what shipped, not a promise.
 
 ---
 

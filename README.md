@@ -12,8 +12,8 @@ literature → plan → state → implement → critique → manuscript → clos
 artifact, task, and decision kept in files an agent can read.
 
 The **CLI is the product**. The **skill is additive**: it teaches an AI agent (pi,
-Claude, Codex, …) how to drive `rh`, ask the user the right questions, and respect the
-gates. Install the CLI, then optionally install the skill globally.
+Claude, Codex, OpenCode, …) how to drive `rh`, ask the user the right questions, and
+respect the gates. Install the CLI, then optionally install the skill globally.
 
 ---
 
@@ -202,6 +202,17 @@ the bundled one), so no `--skill` flag is needed. Pi reads `--skill` as a **path
 bare name resolves under the project root and produces a `skill path does not exist`
 warning. A harness that needs explicit tokens gets its own flag; `{skills:list}`
 expands to one token per skill.
+
+`rh init` ships start templates for `pi`, `claude`, `codex` and `opencode`
+(`src/rh/harnesses.json`). OpenCode v2 also discovers `~/.agents/skills` itself but
+has no `--append-system-prompt` flag, so its template inlines the role file with
+`{agent_file_contents}`: `opencode mini --model {provider}/{model}` stays
+interactive for the orchestrator, while `opencode run` runs spawned roles
+non-interactively. The CLI and the OpenCode desktop app share one background
+service (`opencode serve --service`), so sessions started by either client show
+up in the other's session list. `{provider}/{model}` as its own token expands to
+`provider/model` (and drops the flag when either is unset) — use it for CLIs such
+as OpenCode that take a single model id. See `examples/envs/opencode.sh`.
 
 **Pane backends are data, not flags you have to know.** `agents.backend` picks
 one, and `rh spawn` resolves the pane command in this order:

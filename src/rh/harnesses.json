@@ -24,6 +24,14 @@
       "default": "codex --model {model} --system-prompt-file {agent_file} --prompt-file {prompt_file}"
     }
   },
+  "opencode": {
+    "cli": "opencode",
+    "skills_discovered": true,
+    "commands": {
+      "orchestrator": "opencode mini --model {provider}/{model} --prompt \"{agent_file_contents} {prompt}\"",
+      "default": "opencode run --model {provider}/{model} \"{agent_file_contents} {prompt}\""
+    }
+  },
   "backends": {
     "tmux": {
       "bin": "tmux",

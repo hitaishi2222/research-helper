@@ -16,7 +16,8 @@ the same.
 
 ## Placeholders
 
-`.rh/env.json` uses `{model}` `{thinking}` `{skills}` `{prompt}` `{prompt_file}`
+`.rh/env.json` uses `{model}` `{provider}` `{provider}/{model}` `{thinking}`
+`{skills}` `{prompt}` `{prompt_file}` `{agent_file}` `{agent_file_contents}`
 `{root}` `{name}` `{role}` `{agent_name}` `{command}`; `rh` fills them. Shell
 variables (`${HOME}`, `$ROOT`) survive untouched.
 
@@ -25,7 +26,7 @@ variables (`${HOME}`, `$ROOT`) survive untouched.
 | File | What it shows |
 |---|---|
 | `configure-env.sh` | writing the launch commands and the pane command into `.rh/env.json` once |
-| `envs/{pi,claude,codex}.sh` | the same settings for one harness each |
+| `envs/{pi,claude,codex,opencode}.sh` | the same settings for one harness each |
 | `spawn-researcher.sh` | handing one `PLAN.md` step to a fresh Researcher agent |
 | `spawn-critique.sh` | opening Critique with the artifacts to attack |
 

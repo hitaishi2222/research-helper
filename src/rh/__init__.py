@@ -11,5 +11,5 @@ initialized (projects keep papers/, src/, results/ and deliverable directories
 at the root; workflow diagrams live under .rh/).
 """
 
-__version__ = "0.3.3"
+__version__ = "0.3.4"
 __all__ = ["__version__"]

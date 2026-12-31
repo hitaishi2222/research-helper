@@ -4,6 +4,30 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 [Keep a Changelog](https://keepachangelog.com/1.1.0/); this project uses
 [semantic versioning](https://semver.org/).
 
+## [0.3.4] — 2026-12-24
+
+### Added
+
+- **OpenCode harness template** (`src/rh/harnesses.json`): `rh init` can apply
+  the `opencode` start commands — `opencode mini --model {provider}/{model}
+  --prompt "{agent_file_contents} {prompt}"` for the interactive orchestrator and
+  `opencode run --model {provider}/{model} "{agent_file_contents} {prompt}"` for
+  spawned roles. OpenCode v2 discovers `~/.agents/skills` itself and shares its
+  background server with the desktop app, so CLI sessions show up there too.
+- **`{provider}/{model}` as one placeholder token** in launch templates: it
+  expands to `provider/model` (for CLIs that take one model id) and is dropped
+  with its flag when either value is unset.
+- `examples/envs/opencode.sh` and the harness notes in `examples/`,
+  `README.md` and the bundled SKILL.md.
+
+### Fixed
+
+- **`rh doctor` and `rh spawn` accept `{agent_file_contents}`** as the wired role
+  file check, matching `rh env set` validation and `rh checklist`. Templates for
+  harnesses without a system-prompt flag (OpenCode, …) no longer fail
+  `commands.<role>.placeholders` or print a "not wired" note.
+- Role-file scaffolds say `{agent_file}` **or** inline `{agent_file_contents}`.
+
 ## [0.3.3] — 2026-12-23
 
 ### Changed

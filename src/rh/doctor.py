@@ -115,7 +115,7 @@ def check(root: Path, env: dict | None = None) -> dict:
             add(f"commands.{role}.binary", False, f"{role}: {where}")
         else:
             add(f"commands.{role}.binary", True, f"{role}: {where}")
-        has_agent = "{agent_file}" in tmpl
+        has_agent = "{agent_file}" in tmpl or "{agent_file_contents}" in tmpl
         has_prompt = "{prompt}" in tmpl or "{prompt_file}" in tmpl
         add(
             f"commands.{role}.placeholders",

@@ -19,10 +19,12 @@ How a role file reaches the agent:
        agents.commands.researcher = pi --model {model} --append-system-prompt {agent_file} {prompt}
 
    or the harness's equivalent (`--append-system-prompt-file`, `--system`,
-   `--agent`…). `rh` does not know which flag the harness accepts — the
+   `--agent`…). For a harness with no system-prompt flag, use
+   `{agent_file_contents}` to inline the role file in the prompt instead.
+   `rh` does not know which flag the harness accepts — the
    Orchestrator writes it in `.rh/env.json`, per the harness docs.
-3. If a template omits `{agent_file}`, `launch_plan()` warns that the role
-   file is not wired into the system prompt.
+3. If a template omits both `{agent_file}` and `{agent_file_contents}`,
+   `launch_plan()` warns that the role file is not wired into the prompt.
 
 `rh init` writes the starter roles below; `rh agent write <role>` creates one
 later, and `rh agent write` fills in any that are missing. The Orchestrator
@@ -140,7 +142,8 @@ Rules carried into every session:
 
 The launch command for this role lives in `.rh/env.json` as
 agents.commands.orchestrator; `rh resume` uses exactly that command and
-wires this file into the harness's system-prompt area with {agent_file}.
+wires this file into the harness's system-prompt area with {agent_file}
+(or inlines its contents with {agent_file_contents}).
 """
 
 
@@ -321,8 +324,9 @@ How you finish (the completion contract — the Orchestrator reads a file, never
 
 The launch command for this role lives in `.rh/env.json` as
 agents.commands.{role}; `rh spawn {role}` uses exactly that command and wires
-this file into the harness's system-prompt area with {{agent_file}}. If the
-command has no {{agent_file}} slot, say so — the role file is not being read.
+this file into the harness's system-prompt area with {{agent_file}} (or
+inlines its contents with {{agent_file_contents}}). If the command has neither
+slot, say so — the role file is not being read.
 """
 
 # SKILL.md §5's role table, generalized: the job and its boundary, never project

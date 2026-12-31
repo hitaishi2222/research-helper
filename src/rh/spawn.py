@@ -23,7 +23,9 @@ Placeholders understood in a command template:
   {root} {name}     project root, project name (from .rh/env.json)
   {project}         project-name slug, for a hand-written pane template that
                     wants `rh-{project}-{agent}` instead of `{agent_name}`
-  {provider} {model} {thinking}   from `agents.roles.<role>`
+  {provider} {model} {thinking}   from `agents.roles.<role>`; as its own token
+                    `{provider}/{model}` expands to `provider/model` (the flag is
+                    dropped when either is unset) for CLIs that want one id
   {skills}          comma-joined `agents.skills`
   {skills:list}     one bare token per skill, no flag attached (for a flag that
                     takes several values on one line); `{skills}` is the comma-
@@ -273,6 +275,17 @@ def launch_plan(
                 continue
             argv.extend(skills)
             continue
+        if tok == "{provider}/{model}":
+            if not (values["provider"] and values["model"]):
+                if argv and argv[-1].startswith("-") and "{" not in argv[-1]:
+                    argv.pop()
+                notes.append(
+                    "`{provider}/{model}` dropped — provider or model is empty "
+                    "in .rh/env.json"
+                )
+                continue
+            argv.append(f"{values['provider']}/{values['model']}")
+            continue
         whole = re.fullmatch(r"\{(\w+)\}", tok)
         if whole and whole.group(1) in empty:
             if argv and argv[-1].startswith("-") and "{" not in argv[-1]:
@@ -310,10 +323,12 @@ def launch_plan(
             f"skills {', '.join(skills)} are in the prompt but not restricted at the CLI — "
             f"add the harness flag to {source} (e.g. one `--skill` per name, expanded from {{skills:list}})"
         )
-    if "{agent_file}" not in template:
+    if "{agent_file}" not in template and "{agent_file_contents}" not in template:
         notes.append(
-            f"{{agent_file}} is not in {source} — .rh/agents/{role}.md is not wired into the "
-            "harness's system prompt (use the harness's flag, e.g. --append-system-prompt {agent_file})"
+            f"{{agent_file}}/{{agent_file_contents}} is not in {source} — "
+            f".rh/agents/{role}.md is not wired into the harness's system prompt "
+            "(use the harness's flag, e.g. --append-system-prompt {agent_file}, "
+            "or inline {agent_file_contents})"
         )
     if not spec["model"]:
         notes.append(

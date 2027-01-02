@@ -89,7 +89,7 @@ A tool on `PATH` does not mean this project should use it.
    notes, logs, tasks and every result;
 3. `rh skill install --force` when `rh init --force` reports the installed skill
    is older than the build;
-4. `rh doctor`, then record the new version in `.rh/ENVIRONMENT.md`. A tailored role file that predates the contract is migrated by `rh agent write <role> --refresh-clauses` — it appends only the clause lines the scaffold added and keeps every project line.
+4. `rh doctor`, then record the new version in `.rh/ENVIRONMENT.md`. A tailored role file that predates the contract is migrated by `rh agent write <role> --refresh-clauses` — it appends only the clause lines the scaffold added with their section spacing and keeps every project line and rewording.
 
 ---
 

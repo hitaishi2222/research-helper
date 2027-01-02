@@ -637,9 +637,14 @@ def _heading_key(line: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", head.lower()).strip()
 
 
-def _is_section_heading(line: str) -> bool:
+def _is_section_heading(line: str, prev_blank: bool = True) -> bool:
     stripped = line.strip()
-    if not stripped or line[:1].isspace() or stripped.startswith(("-", "*", "#")):
+    if (
+        not prev_blank
+        or not stripped
+        or line[:1].isspace()
+        or stripped.startswith(("-", "*", "#"))
+    ):
         return False
     low = stripped.lower()
     return stripped.endswith(":") or low.startswith("the launch command for this role")
@@ -649,6 +654,55 @@ def _is_boilerplate_heading(key: str) -> bool:
     return key.startswith("tailor for this project") or key.startswith(
         "the launch command for this role"
     )
+
+
+def _section_starts(lines: list[str]) -> set[int]:
+    return {
+        i
+        for i, line in enumerate(lines)
+        if _is_section_heading(line, i == 0 or not lines[i - 1].strip())
+    }
+
+
+def _clause_blocks(
+    lines: list[str], lo: int, hi: int, headings: set[int] | None = None
+) -> list[tuple[int, int]]:
+    """(start, end) line ranges of clauses in `lines[lo:hi]`."""
+    blocks: list[tuple[int, int]] = []
+    headings = headings or set()
+    i = lo
+    while i < hi:
+        line = lines[i]
+        if not line.strip() or i in headings:
+            i += 1
+            continue
+        j = i + 1
+        stripped = line.lstrip()
+        if stripped.startswith(("- ", "* ")):
+            while (
+                j < hi
+                and lines[j].strip()
+                and lines[j][:1].isspace()
+                and not lines[j].lstrip().startswith(("- ", "* "))
+            ):
+                j += 1
+        elif stripped.startswith("|"):
+            while j < hi and lines[j].strip().startswith("|"):
+                j += 1
+        else:
+            while (
+                j < hi
+                and lines[j].strip()
+                and not lines[j].lstrip().startswith(("- ", "* ", "|"))
+            ):
+                j += 1
+        blocks.append((i, j))
+        i = j
+    return blocks
+
+
+def _clause_norm(lines: list[str]) -> str:
+    return _norm_clause(" ".join(line.strip() for line in lines if line.strip()))
 
 
 def refresh_clauses(text: str, role: str) -> tuple[str, list[str]]:
@@ -670,20 +724,32 @@ def refresh_clauses(text: str, role: str) -> tuple[str, list[str]]:
     old_norm = {_norm_clause(line) for line in old if line.strip()}
     old_keys = {
         _heading_key(line)
-        for line in old
+        for i, line in enumerate(old)
         if line.strip()
         and not line[:1].isspace()
         and not line.strip().startswith(("-", "*"))
+        and _is_section_heading(line, i == 0 or not old[i - 1].strip())
     }
     old_keys.discard("")
+    old_starts = _section_starts(old)
+    old_clauses = [
+        _clause_norm(old[s:e]) for s, e in _clause_blocks(old, 0, len(old), old_starts)
+    ]
+    old_clauses = [c for c in old_clauses if c]
 
-    starts = [i for i, line in enumerate(new) if _is_section_heading(line)]
-    ranges: list[tuple[int, int, str]] = []
+    starts = sorted(_section_starts(new))
+    regions: list[tuple[int, int, str]] = []
+    if starts and starts[0] > 0:
+        regions.append((0, starts[0], ""))
     for pos, idx in enumerate(starts):
         end = starts[pos + 1] if pos + 1 < len(starts) else len(new)
-        ranges.append((idx, end, _heading_key(new[idx])))
-    section_action: dict[int, str] = {}
-    for idx, end, key in ranges:
+        regions.append((idx, end, _heading_key(new[idx])))
+
+    actions: list[str] = []
+    for idx, end, key in regions:
+        if not key:
+            actions.append("diff")
+            continue
         heading_exact = _norm_clause(new[idx]) in old_norm
         if key in old_keys:
             action = "diff" if heading_exact else "skip"
@@ -696,8 +762,7 @@ def refresh_clauses(text: str, role: str) -> tuple[str, list[str]]:
                 if line.strip()
             )
             action = "skip" if shared else "new_section"
-        for j in range(idx, end):
-            section_action[j] = action
+        actions.append(action)
 
     last: dict[str, int] = {}
     for i, line in enumerate(old):
@@ -705,7 +770,8 @@ def refresh_clauses(text: str, role: str) -> tuple[str, list[str]]:
             last[_norm_clause(line)] = i
 
     added: list[str] = []
-    inserts: dict[int, list[tuple[bool, list[str]]]] = {}
+    planned: set[str] = set()
+    inserts: dict[int, list[tuple[str, list[str]]]] = {}
 
     def _anchor_before(j: int) -> int | None:
         for k in range(j - 1, -1, -1):
@@ -714,51 +780,67 @@ def refresh_clauses(text: str, role: str) -> tuple[str, list[str]]:
                 return last[_norm_clause(line)]
         return None
 
-    # Genuinely new sections (no scaffold line of the section exists in the file).
-    for idx, end, _key in ranges:
-        if section_action.get(idx) != "new_section":
-            continue
-        anchor = _anchor_before(idx)
-        if anchor is None:
-            continue
-        block = [
-            line
-            for line in new[idx:end]
-            if line.strip() and _norm_clause(line) not in old_norm
-        ]
-        if not block:
-            continue
-        inserts.setdefault(anchor, []).append((True, block))
-        added.extend(line.strip() for line in block if line.strip())
-
-    # Line-level additions inside blocks whose exact heading the file still
-    # carries. Only the missing lines are inserted, never the whole block.
-    planned = {_norm_clause(line) for line in added}
-    for tag, i1, i2, j1, j2 in SequenceMatcher(
-        None, old, new, autojunk=False
-    ).get_opcodes():
-        if tag not in ("insert", "replace") or j1 == 0:
-            continue
-        if tag == "replace" and i2 > i1:
-            continue  # the file has its own line there, not a gap
-        block_indices = [
-            j for j in range(j1, j2) if section_action.get(j, "diff") in ("diff", None)
-        ]
+    def _fresh_lines(lines: list[str]) -> list[str]:
         fresh: list[str] = []
-        for j in block_indices:
-            line = new[j]
+        for line in lines:
             norm = _norm_clause(line)
             if not line.strip() or norm in old_norm or norm in planned:
                 continue
             fresh.append(line)
             planned.add(norm)
-        if not fresh:
+            added.append(line.strip())
+        return fresh
+
+    for (idx, end, _key), action in zip(regions, actions):
+        if action == "skip":
             continue
-        anchor = _anchor_before(j1)
-        if anchor is None:
+        if action == "new_section":
+            block = list(new[idx:end])
+            while block and not block[0].strip():
+                block.pop(0)
+            while block and not block[-1].strip():
+                block.pop()
+            anchor = _anchor_before(idx)
+            if not block or anchor is None:
+                continue
+            fresh_block: list[str] = []
+            for line in block:
+                norm = _norm_clause(line)
+                if line.strip() and (norm in old_norm or norm in planned):
+                    continue
+                fresh_block.append(line)
+                if line.strip():
+                    planned.add(norm)
+                    added.append(line.strip())
+            if any(line.strip() for line in fresh_block):
+                inserts.setdefault(anchor, []).append(("section", fresh_block))
             continue
-        inserts.setdefault(anchor, []).append((False, fresh))
-        added.extend(line.strip() for line in fresh)
+        for bstart, bend in _clause_blocks(new, idx, end, set(starts)):
+            lines = new[bstart:bend]
+            if all(_norm_clause(line) in old_norm for line in lines if line.strip()):
+                continue
+            new_norm = _clause_norm(lines)
+            if any(new_norm == clause for clause in old_clauses):
+                continue
+            if any(new_norm in clause for clause in old_clauses):
+                continue  # the file already carries this clause, wrapped differently
+            partial = any(clause in new_norm for clause in old_clauses)
+            if not partial:
+                ratio = max(
+                    (
+                        SequenceMatcher(None, new_norm, clause).ratio()
+                        for clause in old_clauses
+                    ),
+                    default=0.0,
+                )
+                if ratio >= 0.30:
+                    continue  # the project reworded this clause; leave its wording
+            anchor = _anchor_before(bstart)
+            if anchor is None:
+                continue
+            fresh = _fresh_lines(lines)
+            if fresh:
+                inserts.setdefault(anchor, []).append(("clause", fresh))
 
     marker = _contract_marker()
     stale_marker = next(
@@ -776,17 +858,6 @@ def refresh_clauses(text: str, role: str) -> tuple[str, list[str]]:
         )
     changes.extend(added)
 
-    inserts_at: dict[int, list[str]] = {}
-    for pos, chunks in inserts.items():
-        out_lines: list[str] = []
-        for is_section, lines in chunks:
-            if is_section and out_lines and out_lines[-1] != "":
-                out_lines.append("")
-            out_lines.extend(lines)
-            if is_section:
-                out_lines.append("")
-        inserts_at[pos] = out_lines
-
     out: list[str] = []
     placed = False
     skip = -1
@@ -794,8 +865,15 @@ def refresh_clauses(text: str, role: str) -> tuple[str, list[str]]:
         if i == skip:
             continue  # the blank the marker already accounts for
         out.append(line)
-        for extra in inserts_at.get(i, []):
-            out.append(extra)
+        for kind, block in inserts.get(i, []):
+            if kind == "section":
+                if out and out[-1] != "":
+                    out.append("")
+                out.extend(block)
+                if i + 1 < len(old) and old[i + 1].strip():
+                    out.append("")
+            else:
+                out.extend(block)
         if not placed and line.startswith("# "):
             if i + 1 < len(old) and not old[i + 1].strip():
                 skip = i + 1

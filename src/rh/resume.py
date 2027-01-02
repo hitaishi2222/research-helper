@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 from . import agentstate, paths, ui
-from .tasks import TaskStore
+from .tasks import TaskStore, unknown_task_ids
 
 AGENT_CLIS = ("pi", "opencode", "claude", "codex", "gemini", "aider", "goose")
 
@@ -113,6 +113,13 @@ def build_prompt(
             "first and act on it, then empty it (`rh handoff --clear`): it is a handoff,",
             "not state — STATUS.md and the artifacts stay the truth.",
         ]
+        unknown = unknown_task_ids(root, pending)
+        if unknown:
+            lines.append(
+                "⚠ HANDOFF.md names task(s) not on the board: "
+                + ", ".join(unknown)
+                + " — create them or fix the id before acting."
+            )
     unclosed = [
         rec
         for rec in agentstate.all_records(root)

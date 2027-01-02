@@ -265,9 +265,10 @@ Every item here removes a manual Orchestrator step. Ordered roughly by value.
       `{prompt_file}`, unsplittable template.
 - [x] `rh handoff` — rule 14 as a file: `STATUS.md` + `PLAN.md` + checklist +
       env tail in one pack a fresh session can read without a transcript.
-- [ ] Interactive terminal pane for `rh spawn terminal` — open a live shell in the
-      pane and run the command in it, instead of one-shot `fish -c '<cmd>'` which
-      exits immediately. Needs verification against a real backend before claiming.
+- [x] Interactive terminal pane for `rh spawn terminal` — opens a live shell in
+      the pane and runs the command in it (`exec` shell after the command), instead
+      of one-shot `fish -c '<cmd>'` which exits immediately; covered by
+      `tests/test_issues_034.py` (`terminal_plan` keeps the shell usable).
 - [x] Checklist v2 (content, not just existence): `STATUS.md` has the
       `phase: | step: | updated:` header, every `PLAN.md` step has a `verify:`
       command, every `LITERATURE.md` entry has a DOI, `OUTPUT_LAYOUT.md` has
@@ -309,9 +310,9 @@ descriptions of the state, and two rules that were virtues instead of commands.
 
 Still open from the same session:
 
-- [ ] `rh agent send <name> "<one line>"` behind an `agents.send` template, so the
+- [x] `rh agent send <name> "<one line>"` behind an `agents.send` template, so the
       Orchestrator stops hand-typing `send-keys` (and cannot forget the `Enter`)
-- [ ] `rh resume` surfaces done-but-unread reports in its first prompt, not only
+- [x] `rh resume` surfaces done-but-unread reports in its first prompt, not only
       through `rh preflight` and `rh agent status`
 
 ## v0.5 — Custom agents

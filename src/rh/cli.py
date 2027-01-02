@@ -1786,6 +1786,9 @@ def cmd_data(args, root: Path):
                             ui.YELLOW,
                         )
                     )
+        warnings = data_mod.no_datasheet_warnings(entries)
+        for warning in warnings:
+            print(ui.colorize(f"⚠ {warning}", ui.YELLOW))
         if not entries and not unreg_count and not problems_count:
             print(
                 ui.colorize(
@@ -1804,9 +1807,20 @@ def cmd_data(args, root: Path):
             )
         print()
         if not problems_count and not unreg_count:
-            print(
-                ui.colorize("✓ every result links its script and datasheet", ui.GREEN)
-            )
+            if warnings:
+                print(
+                    ui.colorize(
+                        f"✓ every result links its script; {len(warnings)} have no "
+                        "--from datasheet (advisory)",
+                        ui.GREEN,
+                    )
+                )
+            else:
+                print(
+                    ui.colorize(
+                        "✓ every result links its script and datasheet", ui.GREEN
+                    )
+                )
         elif problems_count:
             print(
                 ui.colorize(
@@ -3490,12 +3504,14 @@ def cmd_handoff(args, root: Path):
     except OSError:
         text = ""
     pending = bool(text.strip())
+    unknown = tasks_mod.unknown_task_ids(root, text) if pending else []
     if getattr(args, "json", False):
         ui.json_out(
             {
                 "file": str(dest),
                 "pending": pending,
                 "text": text if pending else "",
+                "unknown_task_ids": unknown,
                 "cleared": bool(getattr(args, "clear", False)),
             }
         )
@@ -3513,6 +3529,15 @@ def cmd_handoff(args, root: Path):
         return 0
     print(ui.colorize(f"=== {dest} (next session) ===", ui.BOLD))
     print(text.rstrip())
+    if unknown:
+        print(
+            ui.colorize(
+                "⚠ names task(s) not on the board: "
+                + ", ".join(unknown)
+                + " — create them or fix the id (`rh tasks info <id>`)",
+                ui.YELLOW,
+            )
+        )
     return 0
 
 

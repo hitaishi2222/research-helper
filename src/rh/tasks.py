@@ -425,6 +425,34 @@ PHASE_EXIT = {
 }
 
 
+_ID_TOKEN = re.compile(r"\b[A-Za-z][A-Za-z0-9]*(?:[.-][A-Za-z0-9]+)*\b")
+_ID_SHAPE = re.compile(r"[A-Za-z]+\d+[a-z]?(?:\.\d+)?")
+_ID_PREFIX = re.compile(r"[A-Za-z]+")
+
+
+def _id_prefix(value: str) -> str:
+    match = _ID_PREFIX.match(value)
+    return match.group(0) if match else ""
+
+
+def unknown_task_ids(root: Path, text: str) -> list[str]:
+    """Task-looking ids in `text` that are not on the board (handoff check)."""
+    data = TaskStore(root).load()
+    tasks = data.get("tasks") or []
+    known = {str(t.get("id") or "") for t in tasks}
+    for t in tasks:
+        known.update(str(s.get("id") or "") for s in t.get("subtasks") or [])
+    prefixes = {prefix for k in known if (prefix := _id_prefix(k))}
+    prefixes.add("S")
+    tokens: set[str] = set()
+    for tok in _ID_TOKEN.findall(text or ""):
+        if not _ID_SHAPE.fullmatch(tok):
+            continue
+        if _id_prefix(tok) in prefixes and tok not in known:
+            tokens.add(tok)
+    return sorted(tokens)
+
+
 def phase_exit(phase: int, user_plans: bool = False) -> str:
     """The phase's exit gate, as text.
 

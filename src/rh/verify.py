@@ -33,6 +33,9 @@ from pathlib import Path
 from . import config, data as data_mod, paths
 
 NUMBER = re.compile(r"(?<![\w.])[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
+# Numbers embedded in identifiers (n589, ensemble_at_0.5893um, eq38) are
+# evidence too; standalone ID prefixes stay excluded so S07 does not count as 7.
+EMBEDDED_NUMBER = re.compile(r"(?<=[A-Za-z_])\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\d.])")
 # The evidence line is prose in Markdown and a comment in the typeset sources:
 # `// evidence: ...` (Typst) or `% evidence: ...` (LaTeX).
 EVIDENCE = re.compile(
@@ -420,6 +423,22 @@ def _strip_layout(text: str, grammar: str) -> str:
     return text
 
 
+def _structural_text(text: str, grammar: str) -> str:
+    """Prose/numbers inside a structural block: Typst `[...]` cells and captions."""
+    if grammar == "typst":
+        parts: list[str] = []
+        starts: list[int] = []
+        for i, char in enumerate(text):
+            if char == "[":
+                starts.append(i + 1)
+            elif char == "]" and starts:
+                parts.append(text[starts.pop() : i])
+        content = " ".join(parts)
+        if content.strip():
+            return content
+    return _caption_text(text, grammar)
+
+
 def _caption_text(text: str, grammar: str) -> str:
     """The caption of a structural figure/table block, where the prose numbers live."""
     if grammar == "typst":
@@ -486,7 +505,14 @@ def _values(path: Path) -> set[float] | None:
     if b"\x00" in raw[:8192]:
         return set()
     text = raw.decode("utf-8", errors="replace")
-    return {float(t) for t in NUMBER.findall(text)}
+    values = {float(t) for t in NUMBER.findall(text)}
+    for match in EMBEDDED_NUMBER.finditer(text):
+        token = match.group(0)
+        before = text[match.start() - 1] if match.start() else ""
+        if before.isupper() and "." not in token and "e" not in token.lower():
+            continue  # task/result ids such as S189 are not numbers
+        values.add(float(token))
+    return values
 
 
 def _result_key(root: Path, path: Path) -> str | None:
@@ -711,7 +737,7 @@ def check(
                     continue  # setup, not a claim; with an evidence line its caption is checked
                 claim_text = "\n".join(claim_lines)
                 if structural:
-                    claim_text = _caption_text(claim_text, grammar)
+                    claim_text = _structural_text(claim_text, grammar)
                 claims.append(
                     {
                         "file": display,

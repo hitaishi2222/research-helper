@@ -46,6 +46,19 @@ def _rel(root: Path, path: Path) -> str:
         return str(path)
 
 
+def _is_living_artifact(root: Path, path: Path) -> bool:
+    """True for project markdown that is edited every phase (never a datasheet)."""
+    try:
+        rel = path.resolve().relative_to(root.resolve())
+    except ValueError:
+        return False
+    if len(rel.parts) == 1 and rel.name in paths.RH_ARTIFACTS:
+        return True
+    return bool(
+        rel.parts and rel.parts[0] == paths.RH_DIR and rel.suffix.lower() == ".md"
+    )
+
+
 def _sha(path: Path) -> str:
     h = hashlib.sha256()
     h.update(path.read_bytes())
@@ -164,6 +177,16 @@ def load_batch_manifest(path: Path) -> list[dict]:
                 item[key] = str(item[key]).strip()
         out.append(item)
     return out
+
+
+def no_datasheet_warnings(entries: list[dict]) -> list[str]:
+    """Advisory: current results registered with no --from datasheet at all."""
+    return [
+        f"{e.get('result')}: no datasheet linked — register with --from <file> "
+        "when the result reads data"
+        for e in entries
+        if e.get("state", "current") == "current" and not (e.get("sources") or [])
+    ]
 
 
 class DataStore:
@@ -299,8 +322,15 @@ class DataStore:
             sources = list(existing.get("sources") or [])
         srcs = [s for s in (sources or []) if str(s).strip()]
         for src in srcs:
-            if not _abs(self.root, src).is_file():
+            spath_src = _abs(self.root, src)
+            if not spath_src.is_file():
                 raise ValueError(f"datasheet {src} does not exist")
+            if _is_living_artifact(self.root, spath_src):
+                raise ValueError(
+                    f"datasheet {src} is a living artifact edited during the project — "
+                    "register only immutable result/data files with --from and name the "
+                    "living record in --note"
+                )
 
         retired = next(
             (
@@ -613,6 +643,7 @@ class DataStore:
                 problems.append(payload)
             elif kind == "unregistered":
                 unregistered.append(payload)
+        warnings = no_datasheet_warnings(entries)
         return {
             "ok": not problems and not unregistered,
             "clean": not problems and not unregistered,
@@ -621,4 +652,5 @@ class DataStore:
             "entries": entries,
             "problems": problems,
             "unregistered": unregistered,
+            "warnings": warnings,
         }

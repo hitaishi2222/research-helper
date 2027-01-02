@@ -4,6 +4,45 @@ All notable changes to `rh` (distribution `rh-cli`). Format follows
 [Keep a Changelog](https://keepachangelog.com/1.1.0/); this project uses
 [semantic versioning](https://semver.org/).
 
+## [0.4.0] — 2027-01-02
+
+The v0.4 milestone is complete, and the `rh` issues recorded in the global
+knowledge DB that were actionable in the CLI are fixed.
+
+### Added
+
+- **`rh data check` flags results with no datasheet** — a current entry
+  registered without any `--from` link gets an advisory warning (JSON
+  `warnings`, human `⚠` line) without changing the exit code; the check still
+  passes when the result has no input file to cite.
+- **`rh handoff` checks the board** — task-looking ids in `.rh/HANDOFF.md` that
+  do not exist in `.rh/tasks.json` are named (`unknown_task_ids` in `--json`),
+  and `rh resume` puts the same warning into the first prompt.
+
+### Fixed
+
+- **`rh agent write <role> --refresh-clauses`** now preserves the blank lines
+  inside a newly added scaffold section, spaces inserted sections away from the
+  surrounding prose, and never re-emits scaffold lines from a clause the
+  project reworded (knowledge DB rh-cli#61). Re-running it on a tailored
+  Graphiker file is idempotent and leaves no orphan lines.
+- **`rh verify` reads numbers embedded in identifiers** from cited files
+  (`n589`, `eq38`, `ensemble_at_0.5893um`) while keeping uppercase id prefixes
+  such as `S189` out; a claim may cite those values without a standalone copy.
+- **`rh verify` checks Typst `[...]` cells** (tables and figure captions) when a
+  structural block carries an `evidence:` line, so derived aggregates in a
+  table are checked against the cited result rather than skipped as setup.
+- **`rh data add --from` refuses living artifacts** (`.rh/*.md`, root artifact
+  markdown such as `LITERATURE.md`): they change every phase and would make
+  `rh data check` red on the next edit. Register the immutable result/data file
+  and name the living record in `--note`.
+
+### Docs
+
+- `README.md`, the bundled `research-helper` SKILL.md and `ROADMAP.md` describe
+  the checked handoff ids, the living-artifact rule, the new `rh verify` token
+  coverage, and the completed v0.4 milestone.
+
 ## [0.3.5] — 2026-12-31
 
 ### Added
@@ -1067,6 +1106,7 @@ with `researchhelper`).
 - `rh resume` / `rh -r`, `rh skill install`, bundled `research-helper` skill.
 - rich-based UI with `--json` on every command.
 
+[0.4.0]: https://github.com/hitaishi2222/research-helper/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/hitaishi2222/research-helper/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/hitaishi2222/research-helper/compare/v0.3.3...v0.3.4
 [0.1.3]: https://github.com/hitaishi2222/research-helper/compare/v0.1.2...v0.1.3
